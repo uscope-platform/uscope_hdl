@@ -246,6 +246,37 @@ namespace sctb {
         control(bus.rready);
     }
 
+    void trace::add(const axil_bus &bus) {
+        const auto control = [&](const sc_signal<bool> &signal) {add(signal.basename(), signal);};
+        const auto field = [&](const sc_signal<uint32_t> &signal, uint32_t bits) {add(signal.basename(), signal, bits);};
+        const uint32_t data_bits = bus.get_data_bits();
+        const uint32_t addr_bits = bus.get_addr_bits();
+
+        add(bus.awaddr.basename(), bus.awaddr, addr_bits);
+        field(bus.awprot, 3);
+        control(bus.awvalid);
+        control(bus.awready);
+
+        add(bus.wdata.basename(), bus.wdata, data_bits);
+        field(bus.wstrb, data_bits / 8);
+        control(bus.wvalid);
+        control(bus.wready);
+
+        field(bus.bresp, 2);
+        control(bus.bvalid);
+        control(bus.bready);
+
+        add(bus.araddr.basename(), bus.araddr, addr_bits);
+        field(bus.arprot, 3);
+        control(bus.arvalid);
+        control(bus.arready);
+
+        add(bus.rdata.basename(), bus.rdata, data_bits);
+        field(bus.rresp, 2);
+        control(bus.rvalid);
+        control(bus.rready);
+    }
+
     void trace::record(const trace_variable &variable) {
         if(!recording) return;
         emit_time();

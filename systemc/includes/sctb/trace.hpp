@@ -27,6 +27,8 @@
 #include "sctb/axis/bus.hpp"
 #include "sctb/axi/bus.hpp"
 #include "sctb/axi/endpoints.hpp"
+#include "sctb/axil/bus.hpp"
+#include "sctb/axil/endpoints.hpp"
 #include "sctb/axis/endpoints.hpp"
 #include "sctb/clocking.hpp"
 #include "sctb/options.hpp"
@@ -90,6 +92,12 @@ namespace sctb {
         void add(const axi_bus &bus);
         void add(const axi_driver &driver) {add(driver.get_bus());}
         void add(const axi_responder &responder) {add(responder.get_bus());}
+
+        /// The signals of an AXI4-Lite interface, the five channels, under the names they were given. The address and
+        /// data are written with the width of the interface
+        void add(const axil_bus &bus);
+        void add(const axil_driver &driver) {add(driver.get_bus());}
+        void add(const axil_responder &responder) {add(responder.get_bus());}
 
     private:
         friend class trace_variable;

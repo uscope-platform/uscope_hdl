@@ -75,6 +75,13 @@ add_library(sctb STATIC
         src/axi/slave.cpp
         src/axi/transaction.cpp
         src/axis/slave.cpp
+        src/axil/bus.cpp
+        src/axil/connect.cpp
+        src/axil/endpoints.cpp
+        src/axil/master.cpp
+        src/axil/monitor.cpp
+        src/axil/slave.cpp
+        src/axil/transaction.cpp
         src/checks.cpp
         src/clocking.cpp
         src/coverage.cpp
