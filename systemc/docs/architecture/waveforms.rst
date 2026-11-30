@@ -34,15 +34,8 @@ The signals inside the device
 -----------------------------
 
 The registers and the memories inside the device belong to the Verilated model, which has a tracer of its own.
-``add_dut`` gives it the model and does the rest::
-
-    #include "sctb/verilator.hpp"
-    ...
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(input);
-    trace.add(output);
-    trace.add_dut(dut);
+``add_dut`` gives it the model and does the rest, and ``sctb::testbench`` calls it, so every test has the signals
+inside its device in the waveform without doing anything for it.
 
 The tracer writes the signals inside the device to a file of its own, and ``sctb::run`` merges that file into the
 waveform of the testbench when the run ends, under the scopes Verilator wrote them in. The device signals are clipped
@@ -59,20 +52,18 @@ library. The changes of the window are held in memory while the two files are re
 well.
 
 The test is verilated with ``TRACE_FST``. The tracer of Verilator writes FST through lz4, which its generated target
-links by name, so the test adds the include and library directories of lz4 to its target. See
-``Components/system/axi_stream/fifo/tb/systemc/CMakeLists.txt``.
+links by name, so ``sctb_add_test`` in ``systemc/cmake/sctb.cmake`` does both and adds the include and library
+directories of lz4 to the target.
 
 Stages of the test
 ------------------
 
-A waveform of a long test is hard to read without knowing where in the test each part is. ``define_stages`` gives the
-trace the names of the stages, and ``stage`` marks the start of one::
+A waveform of a long test is hard to read without knowing where in the test each part is. ``stages`` gives the
+waveform the names of the stages, and ``stage`` marks the start of one::
 
-    sctb::trace trace(options, clk);
+    stages({"reset", "pass_through", "hung_write"});   // in the constructor of the test
     ...
-    trace.define_stages({"reset", "pass_through", "hung_write"});
-    ...
-    trace.stage("pass_through");   // from the sequence, where the stage starts
+    stage("pass_through");                            // in run(), where the stage starts
 
 The waveform has a signal, ``test_stage``, that changes at the call. The names are in the file as the names of its
 values, so a viewer that reads the names of values displays the name of the stage, and one that does not shows its

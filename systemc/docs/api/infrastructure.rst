@@ -68,20 +68,21 @@ Clock and reset (``clocking``)
 
 .. cpp:function:: void reset_sequence(sc_signal<bool> &reset_n, const clock &clk, int64_t cycles = 4)
 
-   Active low reset, asserted for a number of cycles and then released. Call it from a thread.
+   Active low reset, asserted for a number of cycles and then released. Call it from a thread. A test calls
+   :cpp:func:`bench::reset_dut`, which uses it.
 
 Running (``run``)
 -----------------
 
 .. cpp:function:: void init(double resolution = 1, sc_time_unit unit = SC_NS)
 
-   Sets the time resolution of SystemC. It has to be the first thing in ``sc_main``, and it has to match the
-   ``timeprecision`` of the RTL.
+   Sets the time resolution of SystemC. It has to come before any object of SystemC is made, and it has to match the
+   ``timeprecision`` of the RTL. The :cpp:class:`bench` calls it first thing.
 
 .. cpp:function:: void spawn(const std::string &name, std::function<void()> body)
 
-   Starts a thread when the simulation starts, like an ``initial`` block. This is where the test sequence goes, as
-   a thread is the kind of process that can wait.
+   Starts a thread when the simulation starts, like an ``initial`` block. The bench starts ``run()`` with it, and a
+   test that needs more threads, like one for each master of an arbiter, starts them from ``run()``.
 
 .. cpp:function:: template<typename T> void spawn(const std::string &name, T &object, void (T::*method)())
 
@@ -112,7 +113,8 @@ Running (``run``)
 .. cpp:function:: int run(sc_time timeout = SC_ZERO_TIME)
 
    Runs until :cpp:func:`finish` is called, or until the timeout if there is one (zero means none). A test that did
-   not finish is reported as an error. Returns the exit code of the test.
+   not finish is reported as an error. Returns the exit code of the test. :cpp:func:`testbench::execute` calls it
+   with the timeout of the bench.
 
 Progress (``progress``)
 -----------------------
@@ -173,7 +175,7 @@ Command line (``options``)
 
       .. code-block:: cpp
 
-          const sctb::options options(argc, argv, {{"vectors", "how many vectors to send, 100000 by default"}});
+          my_tb(int argc, char *argv[]) : testbench(argc, argv, {{"vectors", "how many vectors to send, 100000 by default"}}) {}
 
    .. cpp:function:: static void print_help(const std::string &program, std::initializer_list<help_entry> arguments = {{"vectors", "how many vectors to send, the test has a default"}})
 
@@ -201,6 +203,8 @@ Waveforms (``trace``)
    ``--trace-start=<cycles>`` and ``--trace-cycles=<cycles>`` select the part of the simulation that is written,
    which is all of it by default. Every signal is written with its value when the window opens.
 
+   The bench has one, :cpp:member:`bench::waveform`, which the endpoints made with the bench add themselves to.
+
    .. cpp:function:: trace(const options &opts, const clock &clk)
 
       The clock is always traced, and sets what a cycle is.
@@ -222,6 +226,15 @@ Waveforms (``trace``)
    .. cpp:function:: void add(const axis_sink &sink)
 
       The six signals of a stream, under the names they were given. The data is written with the width of the stream.
+      ``add`` also takes the buses, drivers and responders of :doc:`axi` and :doc:`axil`.
 
-   Only the signals of the testbench are written, which include the ports of the device. The registers inside the
-   device are not: they belong to the model made by Verilator, whose own tracer is not connected to this one yet.
+   .. cpp:function:: template<typename Model> void add_dut(Model &model, int depth = 99)
+
+      The signals inside the device, written by the tracer of Verilator and merged into this waveform at the end of the
+      run. :cpp:class:`testbench` calls it, see :doc:`/architecture/waveforms`.
+
+   .. cpp:function:: void define_stages(const std::vector<std::string> &names)
+   .. cpp:function:: void stage(const std::string &name)
+
+      The stages of the test, see :doc:`/architecture/waveforms`. A test calls :cpp:func:`bench::stages` and
+      :cpp:func:`bench::stage`.

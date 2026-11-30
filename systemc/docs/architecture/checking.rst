@@ -29,16 +29,21 @@ class and everything else bit by bit, and checks that ``dest``, ``user`` and ``t
 End of test checks
 ------------------
 
-The functions in ``checks`` are called by the sequence when the stimulus is over. Each one reports to the reporter and
-can be used alone.
+``run()`` ends with ``end_test``, which waits for every check registered with the bench to have what it expects, up
+to a number of cycles, finishes them, and reports the coverage and how many results each check looked at. A
+scoreboard, an ``unordered_board`` or a coverpoint made with the bench registers itself, so the test does not list them
+again at the end.
 
-* ``drain`` waits for what is still in the device to come out, up to a number of cycles.
+The functions in ``checks`` are called by ``run()`` when the stimulus is over, after ``wait_for_checks`` has let the
+device empty and before ``end_test``. Each one reports to the reporter and can be used alone.
+
+* ``drain`` waits for what is still in one scoreboard to come out, up to a number of cycles.
 * ``check_latency`` requires every result to have taken the same number of cycles, equal to the one given.
 * ``check_throughput`` requires a device that accepts a beat every cycle to take about as many cycles as there were
   beats.
 
 ``check_latency`` and ``check_throughput`` are for a sink that is always ready. With a sink that stalls at random, the
-latency and the time taken change, and ``drain`` and the scoreboard do the checking.
+latency and the time taken change, and the scoreboard alone does the checking.
 
 Coverage
 --------

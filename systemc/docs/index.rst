@@ -10,7 +10,9 @@ It provides the pieces a testbench is made of:
 * monitors, a scoreboard that checks results in order and measures latency, and functional coverage
 * end of test checks, an error reporter whose verdict is the exit code, and waveform tracing
 
-A test wires these together in ``sc_main``, so the code of a test shows what is connected to what.
+A test is a class derived from ``sctb::testbench``, which holds the clock, the reset, the device and the waveform. The
+interfaces, the model and the checks are its members and connect and register themselves, so what is left in a test
+is what it sends and what it expects.
 
 .. toctree::
    :maxdepth: 1

@@ -89,8 +89,10 @@ Bus and transfer
 
    .. code-block:: cpp
 
-       sctb::connect_stream(env.get_input_bus(), dut, "in");
-       sctb::connect_stream(env.get_output_bus(), dut, "out");
+       sctb::connect_stream(input_bus, dut, "in");
+       sctb::connect_stream(output_bus, dut, "out");
+
+   The endpoints made with the bench call it, so a test does not.
 
    ``valid``, ``ready`` and ``tlast`` have to be one bit. ``_data``, ``_dest`` and ``_user`` can be any width that
    Verilator gives a ``bool``, ``uint8_t``, ``uint16_t``, ``uint32_t`` or ``uint64_t`` port: a port that is narrower
@@ -178,21 +180,24 @@ Monitor
 Stream endpoints
 ----------------
 
-The parts above wired up for the common case, so that a test creates a stream in one line. They work with any
-device.
+The parts above wired up for the common case, so that a test creates a stream in one line. Made with the bench, an
+endpoint connects its bus to the ports of the device and adds it to the waveform. They work with any device.
 
 .. cpp:class:: template<typename data_type = uint64_t, typename dest_type = uint32_t, typename user_type = uint32_t> axis_source
 
    The sending end of a stream of the device: the bus and a master that drives it.
 
-   .. cpp:function:: axis_source(const std::string &name, const clock &clk, uint32_t data_bits = 64, uint32_t dest_bits = 32, uint32_t user_bits = 32)
+   .. cpp:function:: axis_source(bench &tb, const std::string &name, uint32_t data_bits = 64, uint32_t dest_bits = 32, uint32_t user_bits = 32)
 
-      The bus signals are called ``<name>_valid`` and so on, as in :cpp:class:`axis_bus`. The width of the stream is
-      what the device sees, the type of the beat is what the test holds the data in.
+      The bus signals are called ``<name>_valid`` and so on, as in :cpp:class:`axis_bus`, and are connected to the
+      ports of the device with those names, see :cpp:func:`connect_stream`. The width of the stream is what the
+      device sees, the type of the beat is what the test holds the data in.
 
-   .. cpp:function:: void connect(const sc_module &model)
+      .. code-block:: cpp
 
-      Connects the ports of the model called ``<name>_valid`` and so on to the bus, see :cpp:func:`connect_stream`.
+          sctb::axis_source<> input{*this, "in", 32};
+
+   .. cpp:function:: const axis_bus &get_bus() const
 
    .. cpp:function:: axis_master<data_type, dest_type, user_type> &get_master()
 
@@ -200,9 +205,11 @@ device.
 
    The receiving end of a stream of the device: the bus and a slave that answers it.
 
-   .. cpp:function:: axis_sink(const std::string &name, const clock &clk, uint32_t data_bits = 64, double ready_probability = 1.0, uint64_t seed = 1, uint32_t dest_bits = 32, uint32_t user_bits = 32)
+   .. cpp:function:: axis_sink(bench &tb, const std::string &name, uint32_t data_bits = 64, double ready_probability = 1.0, uint64_t seed = 1, uint32_t dest_bits = 32, uint32_t user_bits = 32)
 
-   .. cpp:function:: void connect(const sc_module &model)
+      ``ready_probability`` is how often ``ready`` is high, ``seed`` makes the stalls repeatable.
+
+   .. cpp:function:: const axis_bus &get_bus() const
 
    .. cpp:function:: axis_slave<data_type, dest_type, user_type> &get_slave()
 
@@ -212,7 +219,7 @@ device.
 
    .. cpp:function:: template<typename T> void add_listener(T &object, void (T::*method)(const axis_beat<data_type, dest_type, user_type> &))
 
-      The listener is a member function of an object.
+      The listener is a member function of an object. :cpp:func:`scoreboard::watch` uses it.
 
 A stream whose data is a word
 -----------------------------
@@ -222,13 +229,12 @@ The two ends and the checking have to agree on the beat, and the type is written
 .. code-block:: cpp
 
     const axis_fifo_model model;
-    sctb::axis_source<uint32_t> input("in", clk, 32);
-    sctb::axis_sink<uint32_t> output("out", clk, 32);
-    sctb::scoreboard<sctb::axis_beat<uint32_t>> scoreboard("axis_fifo", model, &axis_fifo_model::compare, clk.get_period());
+    sctb::axis_source<uint32_t> input{*this, "in", 32};
+    sctb::axis_sink<uint32_t> output{*this, "out", 32};
+    sctb::scoreboard<sctb::axis_beat<uint32_t>> scoreboard{*this, "axis_fifo", model, &axis_fifo_model::compare};
 
-    output.add_listener(scoreboard, &sctb::scoreboard<sctb::axis_beat<uint32_t>>::observe);
+    // in the constructor
+    scoreboard.watch(output);
 
 and the model of the device takes the same beat,
-``std::string compare(const sctb::axis_beat<uint32_t> &expected, const sctb::axis_beat<uint32_t> &actual)``. The
-test of ``axi_stream/fifo`` is written that way, and its comparison does not take the tag of the scoreboard because
-the expected beat is the input.
+``std::string compare(const sctb::axis_beat<uint32_t> &expected, const sctb::axis_beat<uint32_t> &actual)``.

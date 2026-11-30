@@ -133,7 +133,9 @@ Slave
 .. cpp:class:: axi_responder
 
    The slave end of an interface of the device that is an AXI master: the bus and a slave, like ``axis_sink`` is for a
-   stream. ``connect``, ``get_bus`` and ``get_slave`` are as in ``axi_driver``, and ``trace::add`` takes it.
+   stream. It is made with the bench as ``axi_driver`` is, and has ``get_bus`` and ``get_slave``.
+
+   .. cpp:function:: axi_responder(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1)
 
 Transactions and monitor
 ------------------------
@@ -172,13 +174,15 @@ Transactions and monitor
 
    .. code-block:: cpp
 
-       sctb::scoreboard<sctb::axi_write> writes("writes", [](const sctb::axi_write &expected, const sctb::axi_write &actual) {
+       sctb::scoreboard<sctb::axi_write> writes{*this, "writes", [](const sctb::axi_write &expected, const sctb::axi_write &actual) {
            return sctb::compare(expected, actual);
-       }, clk.get_period());
+       }};
        monitor.add_write_listener(writes, &sctb::scoreboard<sctb::axi_write>::observe);
-       // the sequence says what the monitor has to see before it sends it
+       // run() says what the monitor has to see before it sends it
        writes.expect(expected_write);
        master.write_burst(expected_write.address, expected_write.data);
+
+   :cpp:type:`axi_boards` does this for the writes and the reads of an interface.
 
 Driver
 ------
@@ -188,22 +192,24 @@ Driver
    The master end of an interface of the device: the bus and a master, which is all the plumbing a device that is an AXI
    slave needs, like ``axis_source`` is for a stream.
 
-   .. cpp:function:: axi_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1)
-   .. cpp:function:: void connect(const sc_module &model)
+   .. cpp:function:: axi_driver(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1)
+
+      Connects the ports of the device called ``<name>_awvalid`` and so on, see :cpp:func:`connect_axi`, and adds the
+      44 signals to the waveform with the widths of the interface.
+
    .. cpp:function:: const axi_bus &get_bus() const
    .. cpp:function:: axi_master &get_master()
 
-   ``trace::add`` takes a driver or a bus, and writes the 44 signals with the widths of the interface.
-
 .. code-block:: cpp
 
-    sctb::axi_driver axi("axi", clk, 32, 32);
-    axi.connect(dut);
+    // a member of the test
+    sctb::axi_driver axi{*this, "axi", 32, 32};
 
-    sctb::trace trace(options, clk);
-    trace.add(axi);
-
+    // in run()
     auto &master = axi.get_master();
     master.write(0x100, 0xcafe);
     uint64_t data;
     master.read(0x100, data);
+
+:cpp:type:`axi_boards` puts a monitor and the scoreboards of writes and reads on a driver or a responder, see
+:doc:`checking`.

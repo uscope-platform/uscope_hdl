@@ -24,8 +24,8 @@ and the function looks each one up with ``sc_find_object`` and binds it to the s
 an input or an output. It checks every port: a port that is missing, or of another type than the signal, stops the
 simulation at startup with a message that names the port. The check runs before anything is simulated.
 
-This is what makes a stream a single call, ``axis_source("in", clk, 32)`` followed by ``connect(dut)``, whichever way
-the stream goes.
+This is what makes a stream a single member, ``axis_source<> input{*this, "in", 32}``, which connects itself to the
+device of the bench, whichever way the stream goes.
 
 Widths
 ------

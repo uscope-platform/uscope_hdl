@@ -14,16 +14,25 @@ Requirements
 Running a test
 --------------
 
-Every test has a ``CMakeLists.txt`` next to its sources. From that folder:
+All the tests are built from the ``CMakeLists.txt`` at the root of the repository. From there:
 
 .. code-block:: bash
 
     cmake -S . -B build -G Ninja
-    cmake --build build
-    ./build/test
+    cmake --build build --target fp32_to_fp64
+    ./build/fp32_to_fp64
 
-For example in ``Components/system/floating_point_ip/fp32_to_fp64/tb/systemc``. The exit code is 0 when nothing was
-reported as an error, so the binary can be used from a script or from CI.
+Every test is a target with a name of its own, the executable is ``build/<name>``, and it is also a test of ctest,
+which runs every test with its default number of vectors:
+
+.. code-block:: bash
+
+    cmake --build build
+    ctest --test-dir build -j 4 --output-on-failure
+    ctest --test-dir build -R 'axis_fifo|fp32_to_fp64'
+
+The exit code of a test is 0 when nothing was reported as an error, so the binary can be used from a script or from CI.
+The build is Release unless another build type is given, as the simulation is much faster with optimizations.
 
 The command line
 ----------------
@@ -33,7 +42,7 @@ test itself takes, which is the number of vectors:
 
 .. code-block:: bash
 
-    ./build/test --help
+    ./build/fp32_to_fp64 --help
 
 .. code-block:: text
 
@@ -67,7 +76,7 @@ test itself takes, which is the number of vectors:
 
 .. code-block:: bash
 
-    ./build/test 2000 --trace=wave.fst --trace-start=100 --trace-cycles=40
+    ./build/fp32_to_fp64 2000 --trace=wave.fst --trace-start=100 --trace-cycles=40
 
 Open the file with GTKWave or Surfer.
 
@@ -76,13 +85,16 @@ Where things are
 
 .. code-block:: text
 
+    CMakeLists.txt            the project of all the tests: one add_subdirectory() for each
     systemc/
-        CMakeLists.txt        the sctb library: add_subdirectory() it and link sctb
-        includes/sctb/        declarations, axis/ has the AXI stream pieces
+        CMakeLists.txt        the sctb library
+        cmake/sctb.cmake      sctb_add_test(), what the CMakeLists.txt of a test calls
+        includes/sctb/        declarations, testbench.hpp is the one header a test includes
         src/                  definitions, same layout
         docs/                 this documentation
 
-Everything specific to a device is next to the device, in a ``tb/systemc`` folder beside its other testbenches.
+Everything specific to a device is next to the device, in a ``tb/systemc`` folder beside its other testbenches: the
+shim, the test and a ``CMakeLists.txt`` that says what they are made of.
 
 Building this documentation
 ---------------------------

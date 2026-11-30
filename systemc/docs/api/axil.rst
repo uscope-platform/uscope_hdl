@@ -53,11 +53,21 @@ Master and slave
 
 .. cpp:class:: axil_driver
 
-   The bus and a master, with ``connect(model)``. ``get_bus()`` and ``get_master()``.
+   The bus and a master. ``get_bus()`` and ``get_master()``.
+
+   .. cpp:function:: axil_driver(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32)
+
+      Connects the ports of the device called ``<name>_awvalid`` and so on, see :cpp:func:`connect_axil`, and adds the
+      interface to the waveform.
 
 .. cpp:class:: axil_responder
 
-   The bus and a slave, with ``connect(model)``. ``get_bus()`` and ``get_slave()``.
+   The bus and a slave. ``get_bus()`` and ``get_slave()``.
+
+   .. cpp:function:: axil_responder(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32)
+
+:cpp:type:`axil_boards` and :cpp:type:`axil_unordered_boards` put a monitor and the boards of writes and reads on a
+driver or a responder, see :doc:`checking`.
 
 Monitor and transactions
 ------------------------
@@ -87,4 +97,5 @@ Monitor and transactions
 Tracing
 -------
 
-``trace::add`` takes an ``axil_bus``, an ``axil_driver`` or an ``axil_responder``.
+``trace::add`` takes an ``axil_bus``, an ``axil_driver`` or an ``axil_responder``. A driver or a responder made with
+the bench is added by itself.
