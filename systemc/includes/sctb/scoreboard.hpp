@@ -47,35 +47,17 @@ namespace sctb {
         /// The comparison of a test that has nothing to say about the input: it is not given the tag
         using compare_function_without_tag = std::function<std::string(const beat_type &expected, const beat_type &actual)>;
 
-        scoreboard(const std::string &board_name, compare_function compare_beats, sc_time period) :
-            name(board_name), compare(compare_beats), clock_period(period) {}
-        scoreboard(const std::string &board_name, compare_function_without_tag compare_beats, sc_time period) :
-            scoreboard(board_name, [compare_beats](const beat_type &expected, const beat_type &actual, uint64_t) {
-                return compare_beats(expected, actual);
-            }, period) {}
-
-        /// The comparison is a member function of an object
-        template<typename T>
-        scoreboard(const std::string &name, const T &object, std::string (T::*method)(const beat_type &, const beat_type &, uint64_t) const, sc_time clock_period) :
-            scoreboard(name, [&object, method](const beat_type &expected, const beat_type &actual, uint64_t tag) {
-                return (object.*method)(expected, actual, tag);
-            }, clock_period) {}
-
-        /// The comparison of a test that has nothing to say about the input
-        template<typename T>
-        scoreboard(const std::string &name, const T &object, std::string (T::*method)(const beat_type &, const beat_type &) const, sc_time clock_period) :
-            scoreboard(name, [&object, method](const beat_type &expected, const beat_type &actual) {
-                return (object.*method)(expected, actual);
-            }, clock_period) {}
-
-        /// Made with the bench: the clock period is the one of the bench, and the scoreboard registers with it, so
-        /// bench::end_test() drains and finishes it. The comparison is given as to the other constructors, a function
-        /// or an object and a member function of it
+        /// The clock period is the one of the bench, and the scoreboard registers with it, so bench::end_test() drains
+        /// and finishes it. The comparison is a function, with or without the tag, or an object and a member function
+        /// of it, with or without the tag
         template<typename... compare_type>
         scoreboard(bench &tb, const std::string &name, compare_type &&... compare_beats) :
             scoreboard(name, std::forward<compare_type>(compare_beats)..., tb.clk.get_period()) {
             tb.add_checker(*this);
         }
+        // the bench keeps the address of the scoreboard
+        scoreboard(const scoreboard &) = delete;
+        scoreboard &operator=(const scoreboard &) = delete;
 
         /// Hands the scoreboard what an endpoint or a monitor of a stream sees, for example an axis_sink
         template<typename source_type>
@@ -120,6 +102,28 @@ namespace sctb {
         int64_t get_max_latency() const {return max_latency;}
 
     private:
+        // the bench constructor delegates to these, which take the comparison in each of its forms
+        scoreboard(const std::string &board_name, compare_function compare_beats, sc_time period) :
+            name(board_name), compare(compare_beats), clock_period(period) {}
+        scoreboard(const std::string &board_name, compare_function_without_tag compare_beats, sc_time period) :
+            scoreboard(board_name, [compare_beats](const beat_type &expected, const beat_type &actual, uint64_t) {
+                return compare_beats(expected, actual);
+            }, period) {}
+
+        /// The comparison is a member function of an object
+        template<typename T>
+        scoreboard(const std::string &name, const T &object, std::string (T::*method)(const beat_type &, const beat_type &, uint64_t) const, sc_time clock_period) :
+            scoreboard(name, [&object, method](const beat_type &expected, const beat_type &actual, uint64_t tag) {
+                return (object.*method)(expected, actual, tag);
+            }, clock_period) {}
+
+        /// The comparison of a test that has nothing to say about the input
+        template<typename T>
+        scoreboard(const std::string &name, const T &object, std::string (T::*method)(const beat_type &, const beat_type &) const, sc_time clock_period) :
+            scoreboard(name, [&object, method](const beat_type &expected, const beat_type &actual) {
+                return (object.*method)(expected, actual);
+            }, clock_period) {}
+
         struct waiting_beat {
             beat_type beat;
             uint64_t tag;

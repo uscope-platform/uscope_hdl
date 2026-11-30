@@ -35,8 +35,7 @@ namespace sctb {
     /// plumbing an interface of a device that is a slave needs
     class axil_driver {
     public:
-        axil_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axil_driver(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
@@ -47,6 +46,9 @@ namespace sctb {
         axil_master &get_master() {return master;}
 
     private:
+        // the bench constructor delegates to this one
+        axil_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32);
+
         std::string name;
         axil_bus bus;
         axil_master master;
@@ -56,8 +58,7 @@ namespace sctb {
     /// slave that answers it
     class axil_responder {
     public:
-        axil_responder(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axil_responder(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
@@ -68,6 +69,9 @@ namespace sctb {
         axil_slave &get_slave() {return slave;}
 
     private:
+        // the bench constructor delegates to this one
+        axil_responder(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32);
+
         std::string name;
         axil_bus bus;
         axil_slave slave;

@@ -38,8 +38,7 @@ namespace sctb {
     template <typename data_type = uint64_t, typename dest_type = uint32_t, typename user_type = uint32_t>
     class axis_source {
     public:
-        axis_source(const std::string &name, const clock &clk, uint32_t data_bits = 64, uint32_t dest_bits = 32, uint32_t user_bits = 32);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axis_source(bench &tb, const std::string &name, uint32_t data_bits = 64, uint32_t dest_bits = 32, uint32_t user_bits = 32);
 
         /// Connects the ports of the model called <name>_valid and so on to the bus
@@ -49,6 +48,9 @@ namespace sctb {
         axis_master<data_type, dest_type, user_type> &get_master() {return master;}
 
     private:
+        // the bench constructor delegates to this one
+        axis_source(const std::string &name, const clock &clk, uint32_t data_bits = 64, uint32_t dest_bits = 32, uint32_t user_bits = 32);
+
         std::string name;
         axis_bus bus;
         axis_master<data_type, dest_type, user_type> master;
@@ -57,9 +59,7 @@ namespace sctb {
     template <typename data_type = uint64_t, typename dest_type = uint32_t, typename user_type = uint32_t>
     class axis_sink {
     public:
-        axis_sink(const std::string &name, const clock &clk, uint32_t data_bits = 64, double ready_probability = 1.0, uint64_t seed = 1,
-                  uint32_t dest_bits = 32, uint32_t user_bits = 32);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axis_sink(bench &tb, const std::string &name, uint32_t data_bits = 64, double ready_probability = 1.0, uint64_t seed = 1,
                   uint32_t dest_bits = 32, uint32_t user_bits = 32);
 
@@ -74,6 +74,10 @@ namespace sctb {
         void add_listener(T &object, void (T::*method)(const axis_beat<data_type, dest_type, user_type> &)) {slave.add_listener(object, method);}
 
     private:
+        // the bench constructor delegates to this one
+        axis_sink(const std::string &name, const clock &clk, uint32_t data_bits = 64, double ready_probability = 1.0, uint64_t seed = 1,
+                  uint32_t dest_bits = 32, uint32_t user_bits = 32);
+
         std::string name;
         axis_bus bus;
         axis_slave<data_type, dest_type, user_type> slave;

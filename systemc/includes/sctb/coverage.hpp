@@ -28,8 +28,7 @@ namespace sctb {
     /// the test, which calls hit() with the number of the bin
     class coverpoint {
     public:
-        coverpoint(const std::string &name, const std::vector<std::string> &bin_names);
-        /// Made with the bench: it goes in the covergroup of the bench, which bench::end_test() reports
+        /// It goes in the covergroup of the bench, which bench::end_test() reports
         coverpoint(bench &tb, const std::string &name, const std::vector<std::string> &bin_names);
         coverpoint(const coverpoint &) = delete;
         coverpoint &operator=(const coverpoint &) = delete;
@@ -40,6 +39,9 @@ namespace sctb {
         bool report() const;
 
     private:
+        // the bench constructor delegates to this one
+        coverpoint(const std::string &name, const std::vector<std::string> &bin_names);
+
         std::string name;
         std::vector<std::string> bins;
         std::vector<int64_t> hits;

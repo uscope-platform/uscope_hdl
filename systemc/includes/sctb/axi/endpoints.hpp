@@ -35,9 +35,7 @@ namespace sctb {
     /// plumbing an interface of a device that is a slave needs
     class axi_driver {
     public:
-        axi_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
-                   uint32_t user_bits = 1);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axi_driver(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
@@ -48,6 +46,10 @@ namespace sctb {
         axi_master &get_master() {return master;}
 
     private:
+        // the bench constructor delegates to this one
+        axi_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
+                   uint32_t user_bits = 1);
+
         std::string name;
         axi_bus bus;
         axi_master master;
@@ -57,9 +59,7 @@ namespace sctb {
     /// answers it. The counterpart of axis_sink
     class axi_responder {
     public:
-        axi_responder(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
-                      uint32_t user_bits = 1);
-        /// Made with the bench: connected to its device and added to its waveform
+        /// Connected to the device of the bench and added to its waveform
         axi_responder(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
@@ -70,6 +70,10 @@ namespace sctb {
         axi_slave &get_slave() {return slave;}
 
     private:
+        // the bench constructor delegates to this one
+        axi_responder(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
+                      uint32_t user_bits = 1);
+
         std::string name;
         axi_bus bus;
         axi_slave slave;
