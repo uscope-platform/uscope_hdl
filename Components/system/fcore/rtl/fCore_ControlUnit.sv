@@ -98,6 +98,12 @@ module fCore_ControlUnit #(
                 end
             end
             WAIT_LOAD:begin
+                if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC))begin
+                    program_counter <= program_counter+1;
+                    channel_counter <= 0;
+                end else begin
+                    channel_counter <= channel_counter+1;
+                end
                 state <= RUN;
             end
             RUN:begin  
