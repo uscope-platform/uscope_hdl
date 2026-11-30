@@ -91,6 +91,8 @@ module fCore_Istore # (
     always_ff@(posedge clock_in)begin
         iommu_control.valid <= 0;
         if(write_enable)begin
+            // a write to the first address is the start of a new image
+            if(write_address == 0) header_counter = 0;
             case (write_watcher)
             metadata_section:begin
                 if(write_data == SECTION_SEPARATOR)begin
