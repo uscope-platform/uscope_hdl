@@ -16,6 +16,7 @@
 # Built by the CMakeLists.txt at the root of the repository with FCORE_FUZZING, which also builds the fCore toolchain:
 #   cmake -S <repository> -B build -DFCORE_FUZZING=ON
 #   cmake --build build --target fcore_fuzz && ./build/fcore_fuzz [programs] [--seed=<n>] [--min-size=<n>] [--max-size=<n>]
+#       [--db=<file>] [--store-all] [--replay=<program id>]
 
 include(${CMAKE_CURRENT_LIST_DIR}/../fcore_rtl.cmake)
 
@@ -25,8 +26,17 @@ set_target_properties(fcore_fuzz_source PROPERTIES CXX_STANDARD 23 CXX_STANDARD_
 target_include_directories(fcore_fuzz_source PRIVATE ${FCORE_TOOLCHAIN_SOURCE}/includes)
 target_link_libraries(fcore_fuzz_source PRIVATE fcore_fuzz_lib)
 
+# the runs are stored in a SQLite database, with the commits of this repository and of the toolchain they were made from,
+# as they were when the project was configured
+find_package(SQLite3 REQUIRED)
+execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                OUTPUT_VARIABLE HDL_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
+execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${FCORE_TOOLCHAIN_SOURCE}
+                OUTPUT_VARIABLE TOOLCHAIN_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
+
 sctb_add_test(fcore_fuzz
-    SOURCES fcore_fuzz_tb.cpp
+    SOURCES fcore_fuzz_tb.cpp fuzz_store.cpp
     TOP fcore_fuzz_shim
     RTL ${FCORE_RTL}
-    LIBRARIES fcore_fuzz_source)
+    LIBRARIES fcore_fuzz_source SQLite::SQLite3)
+target_compile_definitions(fcore_fuzz PRIVATE FCORE_FUZZ_HDL_VERSION="${HDL_VERSION}" FCORE_FUZZ_TOOLCHAIN_VERSION="${TOOLCHAIN_VERSION}")

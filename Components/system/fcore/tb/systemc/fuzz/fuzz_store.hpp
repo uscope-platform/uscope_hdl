@@ -1,0 +1,91 @@
+//  Copyright 2026 University of Nottingham
+//  Author: Filippo Savi <filssavi@gmail.com>
+//
+//  Licensed under the Apache License, Version 2.0 (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+
+#ifndef FCORE_FUZZ_STORE_HPP
+#define FCORE_FUZZ_STORE_HPP
+
+// The SQLite database of the fuzzing runs: every run, and the programs of a run that did not pass, with what is needed to
+// look at them again, so that a program can be inspected and run again on its own
+//
+//     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version
+//     programs     id, run, number, outcome, cycles, image, expected, reference
+//     inputs       program, register, value
+//     differences  program, register, core, emulator
+//
+// The image and the expected registers are blobs of 32 bit words in the order of the machine. outcome is passed,
+// diverged, hang, fault or emulator_error
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "fcore_fuzz_source.hpp"
+
+struct sqlite3;
+
+/// A register that differs at the end of a program
+struct register_difference {
+    uint32_t reg;
+    uint32_t core;
+    uint32_t emulator;
+};
+
+struct fuzz_run_info {
+    uint32_t seed;
+    int64_t programs;
+    uint32_t min_size;
+    uint32_t max_size;
+    std::string hdl_version;
+    std::string toolchain_version;
+};
+
+/// A program read back from the database
+struct stored_program {
+    int64_t id;
+    int64_t run;
+    int64_t number;
+    uint32_t seed;
+    std::string outcome;
+    fuzz_case program;
+};
+
+class fuzz_store {
+public:
+    /// Opens the database, made with its tables if it does not exist. Throws std::runtime_error when SQLite fails
+    explicit fuzz_store(const std::string &path);
+    ~fuzz_store();
+    fuzz_store(const fuzz_store &) = delete;
+    fuzz_store &operator=(const fuzz_store &) = delete;
+
+    /// A new run, whose id the programs are stored under
+    int64_t begin_run(const fuzz_run_info &info);
+    void finish_run(int64_t run, int64_t failed);
+
+    /// A program of a run, with its outcome and the registers that differ. Returns its id
+    int64_t store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
+                          const std::vector<register_difference> &differences);
+
+    /// Throws std::runtime_error when there is no program with this id
+    stored_program load_program(int64_t id);
+
+private:
+    void execute(const std::string &sql);
+    [[noreturn]] void fail(const std::string &what);
+
+    sqlite3 *database = nullptr;
+};
+
+#endif //FCORE_FUZZ_STORE_HPP

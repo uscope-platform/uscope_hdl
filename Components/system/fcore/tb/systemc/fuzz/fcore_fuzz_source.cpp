@@ -19,6 +19,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include <spdlog/spdlog.h>
+
 #include "fuzzer/fuzzer.hpp"
 
 struct fuzz_source::state {
@@ -34,6 +36,7 @@ fuzz_source::fuzz_source(const fuzz_settings &settings) : fuzzer_state(std::make
     config.active_regs = static_cast<uint8_t>(settings.active_registers);
     config.min_inputs = static_cast<uint8_t>(settings.min_inputs);
     config.max_inputs = static_cast<uint8_t>(settings.max_inputs);
+    if(settings.quiet) spdlog::set_level(spdlog::level::off);
     auto created = fcore::fuzzer::create(config);
     if(!created) throw std::runtime_error(created.error().what());
     fuzzer_state->generator.emplace(std::move(created).value());

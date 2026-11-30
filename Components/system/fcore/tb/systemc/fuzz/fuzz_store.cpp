@@ -1,0 +1,190 @@
+//  Copyright 2026 University of Nottingham
+//  Author: Filippo Savi <filssavi@gmail.com>
+//
+//  Licensed under the Apache License, Version 2.0 (the "License");
+//  you may not use this file except in compliance with the License.
+//  You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+//  Unless required by applicable law or agreed to in writing, software
+//  distributed under the License is distributed on an "AS IS" BASIS,
+//  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+//  See the License for the specific language governing permissions and
+//  limitations under the License.
+
+#include "fuzz_store.hpp"
+
+#include <sqlite3.h>
+
+#include <cstring>
+#include <stdexcept>
+
+namespace {
+
+    // a prepared statement, finalized when it goes out of scope
+    class statement {
+    public:
+        statement(sqlite3 *database, const char *sql) : database(database) {
+            if(sqlite3_prepare_v2(database, sql, -1, &handle, nullptr) != SQLITE_OK) {
+                throw std::runtime_error(std::string("fuzz database: ") + sqlite3_errmsg(database));
+            }
+        }
+        ~statement() {sqlite3_finalize(handle);}
+        statement(const statement &) = delete;
+        statement &operator=(const statement &) = delete;
+
+        statement &bind(int index, int64_t value) {check(sqlite3_bind_int64(handle, index, value)); return *this;}
+        statement &bind(int index, const std::string &value) {
+            check(sqlite3_bind_text(handle, index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT));
+            return *this;
+        }
+        statement &bind(int index, const std::vector<uint32_t> &words) {
+            check(sqlite3_bind_blob(handle, index, words.data(), static_cast<int>(words.size() * sizeof(uint32_t)), SQLITE_TRANSIENT));
+            return *this;
+        }
+
+        /// true while there is a row to read
+        bool step() {
+            const int code = sqlite3_step(handle);
+            if(code == SQLITE_ROW) return true;
+            if(code == SQLITE_DONE) return false;
+            throw std::runtime_error(std::string("fuzz database: ") + sqlite3_errmsg(database));
+        }
+
+        int64_t integer(int column) const {return sqlite3_column_int64(handle, column);}
+        std::string text(int column) const {
+            const auto value = reinterpret_cast<const char *>(sqlite3_column_text(handle, column));
+            return value == nullptr ? std::string() : std::string(value);
+        }
+        std::vector<uint32_t> words(int column) const {
+            std::vector<uint32_t> result(static_cast<size_t>(sqlite3_column_bytes(handle, column)) / sizeof(uint32_t));
+            if(!result.empty()) std::memcpy(result.data(), sqlite3_column_blob(handle, column), result.size() * sizeof(uint32_t));
+            return result;
+        }
+
+    private:
+        void check(int code) {
+            if(code != SQLITE_OK) throw std::runtime_error(std::string("fuzz database: ") + sqlite3_errmsg(database));
+        }
+
+        sqlite3 *database;
+        sqlite3_stmt *handle = nullptr;
+    };
+
+}
+
+fuzz_store::fuzz_store(const std::string &path) {
+    if(sqlite3_open(path.c_str(), &database) != SQLITE_OK) fail("can not open " + path);
+    execute(R"(
+        CREATE TABLE IF NOT EXISTS runs(
+            id INTEGER PRIMARY KEY,
+            started TEXT DEFAULT (datetime('now')),
+            seed INTEGER,
+            programs INTEGER,
+            min_size INTEGER,
+            max_size INTEGER,
+            failed INTEGER,
+            hdl_version TEXT,
+            toolchain_version TEXT
+        );
+        CREATE TABLE IF NOT EXISTS programs(
+            id INTEGER PRIMARY KEY,
+            run INTEGER REFERENCES runs(id),
+            number INTEGER,
+            outcome TEXT,
+            cycles INTEGER,
+            image BLOB,
+            expected BLOB,
+            reference TEXT
+        );
+        CREATE TABLE IF NOT EXISTS inputs(
+            program INTEGER REFERENCES programs(id),
+            register INTEGER,
+            value INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS differences(
+            program INTEGER REFERENCES programs(id),
+            register INTEGER,
+            core INTEGER,
+            emulator INTEGER
+        );
+    )");
+}
+
+fuzz_store::~fuzz_store() {
+    sqlite3_close(database);
+}
+
+void fuzz_store::execute(const std::string &sql) {
+    char *message = nullptr;
+    if(sqlite3_exec(database, sql.c_str(), nullptr, nullptr, &message) != SQLITE_OK) {
+        const std::string what = message == nullptr ? "unknown error" : message;
+        sqlite3_free(message);
+        fail(what);
+    }
+}
+
+void fuzz_store::fail(const std::string &what) {
+    throw std::runtime_error("fuzz database: " + what);
+}
+
+int64_t fuzz_store::begin_run(const fuzz_run_info &info) {
+    statement insert(database, "INSERT INTO runs(seed, programs, min_size, max_size, failed, hdl_version, toolchain_version) "
+                               "VALUES(?, ?, ?, ?, 0, ?, ?)");
+    insert.bind(1, info.seed).bind(2, info.programs).bind(3, info.min_size).bind(4, info.max_size)
+          .bind(5, info.hdl_version).bind(6, info.toolchain_version);
+    insert.step();
+    return sqlite3_last_insert_rowid(database);
+}
+
+void fuzz_store::finish_run(int64_t run, int64_t failed) {
+    statement update(database, "UPDATE runs SET failed = ? WHERE id = ?");
+    update.bind(1, failed).bind(2, run);
+    update.step();
+}
+
+int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
+                                  const std::vector<register_difference> &differences) {
+    // a program and its rows go in together
+    execute("BEGIN");
+    statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference) VALUES(?, ?, ?, ?, ?, ?, ?)");
+    insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, program.expected)
+          .bind(7, program.reference);
+    insert.step();
+    const int64_t id = sqlite3_last_insert_rowid(database);
+
+    for(const auto &[reg, value] : program.inputs){
+        statement input(database, "INSERT INTO inputs(program, register, value) VALUES(?, ?, ?)");
+        input.bind(1, id).bind(2, reg).bind(3, value);
+        input.step();
+    }
+    for(const register_difference &difference : differences){
+        statement row(database, "INSERT INTO differences(program, register, core, emulator) VALUES(?, ?, ?, ?)");
+        row.bind(1, id).bind(2, difference.reg).bind(3, difference.core).bind(4, difference.emulator);
+        row.step();
+    }
+    execute("COMMIT");
+    return id;
+}
+
+stored_program fuzz_store::load_program(int64_t id) {
+    statement select(database, "SELECT programs.run, programs.number, runs.seed, programs.outcome, programs.image, programs.expected, "
+                               "programs.reference FROM programs JOIN runs ON runs.id = programs.run WHERE programs.id = ?");
+    select.bind(1, id);
+    if(!select.step()) fail("there is no program " + std::to_string(id));
+    stored_program result;
+    result.id = id;
+    result.run = select.integer(0);
+    result.number = select.integer(1);
+    result.seed = static_cast<uint32_t>(select.integer(2));
+    result.outcome = select.text(3);
+    result.program.image = select.words(4);
+    result.program.expected = select.words(5);
+    result.program.reference = select.text(6);
+
+    statement inputs(database, "SELECT register, value FROM inputs WHERE program = ?");
+    inputs.bind(1, id);
+    while(inputs.step()) result.program.inputs[static_cast<uint32_t>(inputs.integer(0))] = static_cast<uint32_t>(inputs.integer(1));
+    return result;
+}

@@ -33,6 +33,8 @@ struct fuzz_settings {
     uint32_t active_registers = 9;
     uint32_t min_inputs = 1;
     uint32_t max_inputs = 5;
+    /// the log of the toolchain is off
+    bool quiet = false;
 };
 
 /// One program: the image of the instruction store, the values the registers have to hold when it starts, and the

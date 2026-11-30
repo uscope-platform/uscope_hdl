@@ -158,3 +158,6 @@ Components/system/fcore/sim_verilator.sh
 
 # the build of the SystemC testbenches, from the CMakeLists.txt at the root
 /build/
+
+# the databases of the fuzzing runs of fCore
+*.sqlite
