@@ -70,13 +70,13 @@ module fCore_bitmanip_unit#(
                         bitmanip_result.valid <= 1;
                         bitmanip_result.user <= operand_a.user;
                         bitmanip_result.data <= operand_a.data[31:0];
-                        bitmanip_result.data <= operand_a.data[operand_b.data];
+                        bitmanip_result.data <= operand_a.data[operand_b.data[4:0]];
                     end
                     7:begin
                         bitmanip_result.valid <= 1;
                         bitmanip_result.user <= operand_a.user;
                         bitmanip_result.data <= operand_a.data[31:0];
-                        bitmanip_result.data[operand_b.data] <= operand_c.data;
+                        bitmanip_result.data[operand_b.data[4:0]] <= operand_c.data[0];
                     end
                 endcase
             end else begin
