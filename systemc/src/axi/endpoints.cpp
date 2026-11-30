@@ -15,6 +15,8 @@
 
 #include "sctb/axi/endpoints.hpp"
 
+#include "sctb/bench.hpp"
+
 namespace sctb {
 
     axi_driver::axi_driver(const std::string &interface_name, const clock &clk, uint32_t data_bits, uint32_t addr_bits, uint32_t id_bits,
@@ -24,5 +26,17 @@ namespace sctb {
     axi_responder::axi_responder(const std::string &interface_name, const clock &clk, uint32_t data_bits, uint32_t addr_bits, uint32_t id_bits,
                                  uint32_t user_bits) :
         name(interface_name), bus(interface_name, data_bits, addr_bits, id_bits, user_bits), slave(interface_name + "_slave", bus, clk) {}
+
+    axi_driver::axi_driver(bench &tb, const std::string &interface_name, uint32_t data_bits, uint32_t addr_bits, uint32_t id_bits, uint32_t user_bits) :
+        axi_driver(interface_name, tb.clk, data_bits, addr_bits, id_bits, user_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
+
+    axi_responder::axi_responder(bench &tb, const std::string &interface_name, uint32_t data_bits, uint32_t addr_bits, uint32_t id_bits, uint32_t user_bits) :
+        axi_responder(interface_name, tb.clk, data_bits, addr_bits, id_bits, user_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
 
 }

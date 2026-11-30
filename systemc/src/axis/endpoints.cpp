@@ -15,6 +15,8 @@
 
 #include "sctb/axis/endpoints.hpp"
 
+#include "sctb/bench.hpp"
+
 namespace sctb {
 
     template <typename data_type, typename dest_type, typename user_type>
@@ -23,9 +25,25 @@ namespace sctb {
         name(stream), bus(stream, data_bits, dest_bits, user_bits), master(bus, clk) {}
 
     template <typename data_type, typename dest_type, typename user_type>
+    axis_source<data_type, dest_type, user_type>::axis_source(bench &tb, const std::string &stream, uint32_t data_bits, uint32_t dest_bits,
+                                                             uint32_t user_bits) :
+        axis_source(stream, tb.clk, data_bits, dest_bits, user_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
+
+    template <typename data_type, typename dest_type, typename user_type>
     axis_sink<data_type, dest_type, user_type>::axis_sink(const std::string &stream, const clock &clk, uint32_t data_bits, double ready_probability,
                                                           uint64_t seed, uint32_t dest_bits, uint32_t user_bits) :
         name(stream), bus(stream, data_bits, dest_bits, user_bits), slave(stream + "_slave", bus, clk, ready_probability, seed) {}
+
+    template <typename data_type, typename dest_type, typename user_type>
+    axis_sink<data_type, dest_type, user_type>::axis_sink(bench &tb, const std::string &stream, uint32_t data_bits, double ready_probability,
+                                                          uint64_t seed, uint32_t dest_bits, uint32_t user_bits) :
+        axis_sink(stream, tb.clk, data_bits, ready_probability, seed, dest_bits, user_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
 
     // the beat of the signals of the bus is the one the testbenches use, the specializations of the endpoints with
     // other types would have to be instantiated here as well

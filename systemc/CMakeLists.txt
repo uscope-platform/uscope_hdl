@@ -62,6 +62,7 @@ target_compile_options(sctb_fst_reader PRIVATE -w)
 target_link_libraries(sctb_fst_reader PUBLIC ZLIB::ZLIB)
 
 add_library(sctb STATIC
+        src/bench.cpp
         src/axis/bus.cpp
         src/axis/connect.cpp
         src/axis/endpoints.cpp

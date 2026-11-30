@@ -15,6 +15,8 @@
 
 #include "sctb/axil/endpoints.hpp"
 
+#include "sctb/bench.hpp"
+
 namespace sctb {
 
     axil_driver::axil_driver(const std::string &interface_name, const clock &clk, uint32_t data_bits, uint32_t addr_bits) :
@@ -22,5 +24,17 @@ namespace sctb {
 
     axil_responder::axil_responder(const std::string &interface_name, const clock &clk, uint32_t data_bits, uint32_t addr_bits) :
         name(interface_name), bus(interface_name, data_bits, addr_bits), slave(interface_name + "_slave", bus, clk) {}
+
+    axil_driver::axil_driver(bench &tb, const std::string &interface_name, uint32_t data_bits, uint32_t addr_bits) :
+        axil_driver(interface_name, tb.clk, data_bits, addr_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
+
+    axil_responder::axil_responder(bench &tb, const std::string &interface_name, uint32_t data_bits, uint32_t addr_bits) :
+        axil_responder(interface_name, tb.clk, data_bits, addr_bits) {
+        connect(tb.device());
+        tb.waveform.add(bus);
+    }
 
 }

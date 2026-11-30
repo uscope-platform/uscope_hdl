@@ -25,6 +25,8 @@
 #include <functional>
 #include <string>
 
+#include "sctb/bench.hpp"
+#include "sctb/checker.hpp"
 #include "sctb/report.hpp"
 
 namespace sctb {
@@ -36,7 +38,7 @@ namespace sctb {
     /// only stores it and hands it to the comparison, it does not look inside, so any copyable type works and nothing
     /// has to be instantiated for it
     template<typename beat_type>
-    class scoreboard {
+    class scoreboard : public checker {
     public:
         /// Returns an empty string when the beats match, otherwise what differs. The third argument is the tag given
         /// to expect(), which the scoreboard carries through and never looks at
@@ -66,6 +68,22 @@ namespace sctb {
                 return (object.*method)(expected, actual);
             }, clock_period) {}
 
+        /// Made with the bench: the clock period is the one of the bench, and the scoreboard registers with it, so
+        /// bench::end_test() drains and finishes it. The comparison is given as to the other constructors, a function
+        /// or an object and a member function of it
+        template<typename... compare_type>
+        scoreboard(bench &tb, const std::string &name, compare_type &&... compare_beats) :
+            scoreboard(name, std::forward<compare_type>(compare_beats)..., tb.clk.get_period()) {
+            tb.add_checker(*this);
+        }
+
+        /// Hands the scoreboard what an endpoint or a monitor of a stream sees, for example an axis_sink
+        template<typename source_type>
+        scoreboard &watch(source_type &source) {
+            source.add_listener(*this, &scoreboard::observe);
+            return *this;
+        }
+
         /// The tag is opaque to the scoreboard: it stores it with the expected beat and gives it back to the
         /// comparison unchanged. It is whatever the test needs to report, for example the input that produced the beat
         void expect(const beat_type &beat, uint64_t tag = 0) {waiting.push_back({beat, tag, sc_time_stamp()});}
@@ -89,13 +107,14 @@ namespace sctb {
         }
 
         /// To be called when the test is over: what is still waiting never came out
-        void finish() {
+        void finish() override {
             if(waiting.empty()) return;
             reporter::instance().error(format("[%s] %zu expected results never came out", name.c_str(), waiting.size()));
         }
 
-        size_t get_pending() const {return waiting.size();}
-        int64_t get_checked() const {return checked;}
+        const std::string &get_name() const override {return name;}
+        size_t get_pending() const override {return waiting.size();}
+        int64_t get_checked() const override {return checked;}
         /// In clock cycles, only meaningful once something has been checked
         int64_t get_min_latency() const {return min_latency;}
         int64_t get_max_latency() const {return max_latency;}

@@ -15,12 +15,18 @@
 
 #include "sctb/coverage.hpp"
 
+#include "sctb/bench.hpp"
 #include "sctb/report.hpp"
 
 namespace sctb {
 
     coverpoint::coverpoint(const std::string &point_name, const std::vector<std::string> &bin_names) :
         name(point_name), bins(bin_names), hits(bin_names.size(), 0) {}
+
+    coverpoint::coverpoint(bench &tb, const std::string &point_name, const std::vector<std::string> &bin_names) :
+        coverpoint(point_name, bin_names) {
+        tb.coverage.add(*this);
+    }
 
     bool coverpoint::report() const {
         auto &printer = reporter::instance();

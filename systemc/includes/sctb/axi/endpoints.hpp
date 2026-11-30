@@ -29,12 +29,16 @@
 
 namespace sctb {
 
+    class bench;
+
     /// The master end of an AXI interface of the device: the bus and a master that drives it, which is all the
     /// plumbing an interface of a device that is a slave needs
     class axi_driver {
     public:
         axi_driver(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
                    uint32_t user_bits = 1);
+        /// Made with the bench: connected to its device and added to its waveform
+        axi_driver(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
         void connect(const sc_module &model) {connect_axi(bus, model, name);}
@@ -55,6 +59,8 @@ namespace sctb {
     public:
         axi_responder(const std::string &name, const clock &clk, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1,
                       uint32_t user_bits = 1);
+        /// Made with the bench: connected to its device and added to its waveform
+        axi_responder(bench &tb, const std::string &name, uint32_t data_bits = 32, uint32_t addr_bits = 32, uint32_t id_bits = 1, uint32_t user_bits = 1);
 
         /// Connects the ports of the model called <name>_awvalid and so on to the bus
         void connect(const sc_module &model) {connect_axi(bus, model, name);}

@@ -17,29 +17,20 @@
 // while the sink stalls the output at random
 
 #include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Vaxis_fifo_shim.h"
-#include "sctb/axis.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/options.hpp"
-#include "sctb/progress.hpp"
-#include "sctb/report.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
-#include "sctb/verilator.hpp"
+#include "sctb/testbench.hpp"
+
+using beat = sctb::axis_beat<uint32_t, uint32_t, uint32_t>;
 
 class axis_fifo_model {
 public:
 
-    sctb::axis_beat<uint32_t, uint32_t, uint32_t> generate(std::mt19937_64 &rng) const {
-        sctb::axis_beat<uint32_t, uint32_t, uint32_t> result;
+    beat generate(std::mt19937_64 &rng) const {
+        beat result;
         result.data = rng();
         result.dest = rng();
         result.user = rng();
@@ -48,7 +39,7 @@ public:
     }
 
     /// Empty when the result is the expected one, otherwise what is wrong with it
-    std::string compare(const sctb::axis_beat<uint32_t, uint32_t, uint32_t> &expected, const sctb::axis_beat<uint32_t, uint32_t, uint32_t> &actual, uint64_t input) const {
+    std::string compare(const beat &expected, const beat &actual, uint64_t input) const {
         // a FIFO carries every field through untouched
         if(actual.data != expected.data) return sctb::format("data is 0x%08x, expected 0x%08x", actual.data, expected.data);
         if(actual.dest != expected.dest) return sctb::format("dest is 0x%08x, expected 0x%08x", actual.dest, expected.dest);
@@ -56,48 +47,22 @@ public:
         if(actual.tlast != expected.tlast) return sctb::format("tlast is %d, expected %d", actual.tlast, expected.tlast);
         return {};
     }
-
-private:
-
 };
 
-
-class axis_fifo_sequence {
+class axis_fifo_tb : public sctb::testbench<Vaxis_fifo_shim> {
 public:
-    axis_fifo_sequence(
-        const axis_fifo_model &model, 
-        sctb::axis_source<uint32_t, uint32_t, uint32_t> &input, 
-        sctb::axis_sink<uint32_t, uint32_t, uint32_t> &output, 
-        const sctb::clock &clk, 
-        sc_signal<bool> &reset,
-        sctb::scoreboard<sctb::axis_beat<uint32_t, uint32_t, uint32_t>> &scoreboard,
-        sctb::trace &trace,
-        int64_t n_vectors
-    ) :
-        model(model),
-        master(input.get_master()),
-        slave(output.get_slave()),
-        clk(clk),
-        reset(reset), 
-        scoreboard(scoreboard), 
-        trace(trace),
-        n_vectors(n_vectors), 
-        rng(1) {
-        
-    }
-
-    /// The stages of the test, in the order they happen, as the waveform shows them
-    static std::vector<std::string> stage_names() {
+    axis_fifo_tb(int argc, char *argv[]) : testbench(argc, argv) {
         std::vector<std::string> names = {"reset", "gapped_input", "gapped_drain", "drain"};
         for(int phase = 0; phase < ready_phases; phase++) names.push_back(ready_stage(phase));
-        return names;
+        stages(names);
+        // the sink hands what comes out to the scoreboard
+        scoreboard.watch(output);
     }
 
-    void run() {
-        trace.stage("reset");
-        sctb::reset_sequence(reset, clk, reset_cycles);
-        clk.wait_cycles(10);
-        trace.stage("gapped_input");
+    void run() override {
+        stage("reset");
+        reset_dut(reset_cycles, 10);
+        stage("gapped_input");
         run_without_backpressure();
         sctb::progress progress(n_vectors);
         // the sink is ready 10% of the time for the first tenth of the vectors, 20% for the next one, up to always
@@ -105,7 +70,7 @@ public:
         for(int64_t i = 0; i < n_vectors; i++){
             if(i % phase_vectors == 0 && i / phase_vectors < ready_phases) {
                 slave.set_ready_probability(static_cast<double>(i / phase_vectors + 1) / ready_phases);
-                trace.stage(ready_stage(static_cast<int>(i / phase_vectors)));
+                stage(ready_stage(static_cast<int>(i / phase_vectors)));
             }
             progress.update(i);
             auto in = model.generate(rng);
@@ -114,12 +79,9 @@ public:
         }
         progress.finish();
 
-        trace.stage("drain");
+        stage("drain");
         master.idle();
-        sctb::drain(scoreboard, clk, drain_cycles);
-        scoreboard.finish();
-        sctb::reporter::instance().info(sctb::format("%lld vectors checked", static_cast<long long>(scoreboard.get_checked())));
-        sctb::finish();
+        end_test(drain_cycles);
     }
 
 private:
@@ -137,9 +99,9 @@ private:
             // from no gap at all to a few idle cycles
             master.idle(static_cast<int64_t>(rng() % 4));
         }
-        trace.stage("gapped_drain");
+        stage("gapped_drain");
         master.idle();
-        sctb::drain(scoreboard, clk, drain_cycles);
+        wait_for_checks(drain_cycles);
         sctb::check_latency(scoreboard, 1);
     }
 
@@ -149,58 +111,16 @@ private:
     // the most the sink needs to empty a full FIFO, with room to spare. The drain stops as soon as nothing is pending
     static constexpr int drain_cycles = 200;
 
-    const axis_fifo_model &model;
-    sctb::axis_master<uint32_t, uint32_t, uint32_t> &master;
-    sctb::axis_slave<uint32_t, uint32_t, uint32_t> &slave;
-    const sctb::clock &clk;
-    sc_signal<bool> &reset;
-    sctb::scoreboard<sctb::axis_beat<uint32_t, uint32_t, uint32_t>> &scoreboard;
-    sctb::trace &trace;
-    int64_t n_vectors;
-    std::mt19937_64 rng;
+    const axis_fifo_model model;
+    // the stream going in, driven, and the one coming out, answered
+    sctb::axis_source<uint32_t, uint32_t, uint32_t> input{*this, "in", 32};
+    sctb::axis_sink<uint32_t, uint32_t, uint32_t> output{*this, "out", 32, 0.5};
+    sctb::axis_master<uint32_t, uint32_t, uint32_t> &master = input.get_master();
+    sctb::axis_slave<uint32_t, uint32_t, uint32_t> &slave = output.get_slave();
+    // the sequence says what each input must give
+    sctb::scoreboard<beat> scoreboard{*this, "axis_fifo", model, &axis_fifo_model::compare};
+    const int64_t n_vectors = vectors(100000);
+    std::mt19937_64 rng{1};
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
-
-    constexpr int64_t default_vectors = 100000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-    const axis_fifo_model model;
-
-    // the clock and the reset
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    // the device
-    Vaxis_fifo_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    // the stream going in, driven and watched, and the one coming out, answered and watched
-    sctb::axis_source<uint32_t, uint32_t, uint32_t> input("in", clk, 32);
-    sctb::axis_sink<uint32_t, uint32_t, uint32_t> output("out", clk, 32, 0.5);
-    input.connect(dut);
-    output.connect(dut);
-    
-    // the waveform, written when the command line has --trace=<file>
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(input);
-    trace.add(output);
-    trace.add_dut(dut);
-    trace.define_stages(axis_fifo_sequence::stage_names());
-
-    // the checking: the sequence says what each input must give, the sink hands what comes out to the scoreboard
-    sctb::scoreboard<sctb::axis_beat<uint32_t, uint32_t, uint32_t>> scoreboard("axis_fifo", model, &axis_fifo_model::compare, clk.get_period());
-
-    output.add_listener(scoreboard, &sctb::scoreboard<sctb::axis_beat<uint32_t, uint32_t, uint32_t>>::observe);
-
-    axis_fifo_sequence sequence(model, input, output, clk, reset, scoreboard, trace, n_vectors);
-    sctb::spawn("sequence", sequence, &axis_fifo_sequence::run);
-
-    const int result = sctb::run();
-    dut.final();
-    return result;
-}
+SCTB_MAIN(axis_fifo_tb)

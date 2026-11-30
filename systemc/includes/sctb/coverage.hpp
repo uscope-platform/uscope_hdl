@@ -22,11 +22,17 @@
 
 namespace sctb {
 
+    class bench;
+
     /// Functional coverage of a value that falls in one of a list of named bins. The classification is up to
     /// the test, which calls hit() with the number of the bin
     class coverpoint {
     public:
         coverpoint(const std::string &name, const std::vector<std::string> &bin_names);
+        /// Made with the bench: it goes in the covergroup of the bench, which bench::end_test() reports
+        coverpoint(bench &tb, const std::string &name, const std::vector<std::string> &bin_names);
+        coverpoint(const coverpoint &) = delete;
+        coverpoint &operator=(const coverpoint &) = delete;
 
         void hit(size_t bin) {hits[bin]++;}
 
@@ -43,6 +49,7 @@ namespace sctb {
     class covergroup {
     public:
         void add(const coverpoint &point) {points.push_back(&point);}
+        bool empty() const {return points.empty();}
 
         bool report() const;
 
