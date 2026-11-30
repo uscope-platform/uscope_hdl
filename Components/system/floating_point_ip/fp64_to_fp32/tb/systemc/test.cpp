@@ -16,23 +16,13 @@
 // Self checking testbench for fp_fp64_to_fp32, the reference is the conversion of the C++ compiler.
 // Results too small for a normal single precision number are flushed to zero, like the core does
 
-#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Vfp_fp64_to_fp32_shim.h"
-#include "sctb/axis.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/coverage.hpp"
-#include "sctb/options.hpp"
-#include "sctb/progress.hpp"
-#include "sctb/report.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
+#include "sctb/testbench.hpp"
 
 class fp64_to_fp32_model {
 public:
@@ -141,14 +131,15 @@ private:
 
 /// Reset, a stream of random inputs, wait for the pipeline to empty, then the checks of the totals.
 /// Every input is sent and the result it must give is said right after, the scoreboard compares it with what comes out
-class fp64_to_fp32_sequence {
+class fp64_to_fp32_tb : public sctb::testbench<Vfp_fp64_to_fp32_shim> {
 public:
-    fp64_to_fp32_sequence(const fp64_to_fp32_model &model, sctb::axis_source<> &input, const sctb::clock &clk, sc_signal<bool> &reset,
-                    sctb::scoreboard<sctb::axis_beat<>> &scoreboard, sctb::coverpoint &input_classes, sctb::covergroup &coverage, int64_t n_vectors) :
-        model(model), master(input.get_master()), clk(clk), reset(reset), scoreboard(scoreboard), input_classes(input_classes), coverage(coverage), n_vectors(n_vectors), rng(1) {}
+    fp64_to_fp32_tb(int argc, char *argv[]) : testbench(argc, argv) {
+        // the sink hands what comes out to the scoreboard
+        scoreboard.watch(output);
+    }
 
-    void run() {
-        sctb::reset_sequence(reset, clk, reset_cycles);
+    void run() override {
+        reset_dut(reset_cycles);
 
         sctb::progress progress(n_vectors);
         const sc_time start = sc_time_stamp();
@@ -164,12 +155,9 @@ public:
         sctb::check_throughput(n_vectors, sc_time_stamp() - start, clk);
 
         master.idle();
-        sctb::drain(scoreboard, clk, latency + drain_cycles);
-        scoreboard.finish();
+        wait_for_checks(latency + drain_cycles);
         sctb::check_latency(scoreboard, latency);
-        coverage.report();
-        sctb::reporter::instance().info(sctb::format("%lld vectors checked", static_cast<long long>(scoreboard.get_checked())));
-        sctb::finish();
+        end_test();
     }
 
 private:
@@ -179,59 +167,16 @@ private:
     // dest, user and tlast are not part of the conversion, they have to come out as they went in
     static constexpr uint32_t user_offset = 5;
 
-    const fp64_to_fp32_model &model;
-    sctb::axis_master<> &master;
-    const sctb::clock &clk;
-    sc_signal<bool> &reset;
-    sctb::scoreboard<sctb::axis_beat<>> &scoreboard;
-    sctb::coverpoint &input_classes;
-    sctb::covergroup &coverage;
-    int64_t n_vectors;
-    std::mt19937_64 rng;
+    const fp64_to_fp32_model model;
+    // the stream going in, driven, and the one coming out, answered
+    sctb::axis_source<> input{*this, "in", 64};
+    sctb::axis_sink<> output{*this, "out", 32};
+    sctb::axis_master<> &master = input.get_master();
+    // the sequence says what each input must give
+    sctb::scoreboard<sctb::axis_beat<>> scoreboard{*this, "fp64_to_fp32", model, &fp64_to_fp32_model::compare};
+    sctb::coverpoint input_classes{*this, "input class", model.get_class_names()};
+    const int64_t n_vectors = vectors(100000000);
+    std::mt19937_64 rng{1};
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
-
-    constexpr int64_t default_vectors = 100000000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-    const fp64_to_fp32_model model;
-
-    // the clock and the reset
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    // the device
-    Vfp_fp64_to_fp32_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    // the stream going in, driven and watched, and the one coming out, answered and watched
-    sctb::axis_source<> input("in", clk, 64);
-    sctb::axis_sink<> output("out", clk, 32);
-    input.connect(dut);
-    output.connect(dut);
-
-    // the waveform, written when the command line has --trace=<file>
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(input);
-    trace.add(output);
-
-    // the checking: the sequence says what each input must give, the sink hands what comes out to the scoreboard
-    sctb::scoreboard<sctb::axis_beat<>> scoreboard("fp64_to_fp32", model, &fp64_to_fp32_model::compare, clk.get_period());
-    sctb::coverpoint input_classes("input class", model.get_class_names());
-    sctb::covergroup coverage;
-    coverage.add(input_classes);
-
-    output.add_listener(scoreboard, &sctb::scoreboard<sctb::axis_beat<>>::observe);
-
-    fp64_to_fp32_sequence sequence(model, input, clk, reset, scoreboard, input_classes, coverage, n_vectors);
-    sctb::spawn("sequence", sequence, &fp64_to_fp32_sequence::run);
-
-    const int result = sctb::run();
-    dut.final();
-    return result;
-}
+SCTB_MAIN(fp64_to_fp32_tb)

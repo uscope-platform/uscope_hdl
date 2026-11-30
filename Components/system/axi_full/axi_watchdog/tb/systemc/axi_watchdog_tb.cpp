@@ -25,21 +25,11 @@
 //     read gets its beat with rlast, and the bus is free for the next transaction
 //   * a slave that answers slowly, but within the timeout, is not mistaken for a hung one
 
-#include <cstdlib>
 #include <random>
 #include <vector>
 
 #include "Vaxi_watchdog_shim.h"
-#include "sctb/axi.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/options.hpp"
-#include "sctb/progress.hpp"
-#include "sctb/report.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
-#include "sctb/verilator.hpp"
+#include "sctb/testbench.hpp"
 
 /// What the watchdog has to do to a transaction: nothing. The slave has to see it as the master sent it, which is
 /// what the scoreboards compare it to
@@ -67,65 +57,48 @@ public:
     std::string compare_read(const sctb::axi_read &expected, const sctb::axi_read &actual) const {return sctb::compare(expected, actual);}
 };
 
-class axi_watchdog_sequence {
+class axi_watchdog_tb : public sctb::testbench<Vaxi_watchdog_shim> {
 public:
-    axi_watchdog_sequence(
-        const axi_watchdog_model &model,
-        sctb::axi_master &master,
-        sctb::axi_slave &slave,
-        const sctb::clock &clk,
-        sc_signal<bool> &reset,
-        sctb::scoreboard<sctb::axi_write> &write_board,
-        sctb::scoreboard<sctb::axi_read> &read_board,
-        sctb::trace &trace,
-        int64_t n_vectors
-    ) :
-        model(model), master(master), slave(slave), clk(clk), reset(reset), write_board(write_board), read_board(read_board), trace(trace),
-        n_vectors(n_vectors), rng(1) {}
-
-    /// Whether the transactions that reach the slave are the ones the scoreboards expect. It is off while the test makes
-    /// the watchdog time out: what a timeout leaves on its way to the slave is not something to expect
-    bool is_checking() const {return checking;}
-
-    /// The stages of the test, in the order they happen, as the waveform shows them
-    static std::vector<std::string> stage_names() {
-        return {"reset", "pass_through", "slow_slave", "hung_write", "hung_read", "recovery", "pass_through_again"};
+    axi_watchdog_tb(int argc, char *argv[]) : testbench(argc, argv) {
+        stages({"reset", "pass_through", "slow_slave", "hung_write", "hung_read", "recovery", "pass_through_again"});
+        // what a timeout leaves on its way to the slave is not something to expect
+        downstream_boards.only_when([this] {return checking;});
+        // a watchdog that does not answer leaves the master waiting for ever, which is what the timeout is for
+        timeout = sc_time(20, SC_MS);
     }
 
-    void run() {
-        trace.stage("reset");
-        sctb::reset_sequence(reset, clk, reset_cycles);
-        clk.wait_cycles(10);
+    void run() override {
+        stage("reset");
+        reset_dut(reset_cycles, 10);
 
-        trace.stage("pass_through");
+        stage("pass_through");
         pass_through();
-        trace.stage("slow_slave");
+        stage("slow_slave");
         slow_slave();
         // the transactions of the timeouts are not expected on the slave, they may or may not reach it
         stop_checking();
-        trace.stage("hung_write");
+        stage("hung_write");
         hung_write();
-        trace.stage("hung_read");
+        stage("hung_read");
         hung_read();
-        trace.stage("recovery");
+        stage("recovery");
         start_checking();
         // whatever the timeouts left behind, the traffic has to go through again
-        trace.stage("pass_through_again");
+        stage("pass_through_again");
         pass_through();
 
-        finish_boards();
         master.idle(10);
-        sctb::finish();
+        end_test(drain_cycles);
     }
 
 private:
     static constexpr int reset_cycles = 4;
     // the timeout of the shim, in cycles
-    static constexpr int timeout = 64;
+    static constexpr int timeout_cycles = 64;
     // what the watchdog needs on top of the timeout to notice and answer
     static constexpr int margin = 16;
     static constexpr uint32_t memory_words = 256;
-    static constexpr int drain_cycles = 4 * timeout;
+    static constexpr int drain_cycles = 4 * timeout_cycles;
 
     void error(const std::string &message) {sctb::reporter::instance().error(message);}
 
@@ -133,32 +106,23 @@ private:
 
     // sends a write, and says to the scoreboard what the slave has to see of it
     sctb::axi_response write(uint64_t address, const std::vector<uint64_t> &data) {
-        write_board.expect(model.expected_write(address, data));
+        downstream_boards.writes.expect(model.expected_write(address, data));
         return master.write_burst(address, data);
     }
 
     sctb::axi_response read(uint64_t address, uint32_t beats, std::vector<uint64_t> &data, const std::vector<uint64_t> &memory_has) {
-        read_board.expect(model.expected_read(address, beats, memory_has));
+        downstream_boards.reads.expect(model.expected_read(address, beats, memory_has));
         return master.read_burst(address, beats, data);
     }
 
-    void settle() {
-        sctb::drain(write_board, clk, drain_cycles);
-        sctb::drain(read_board, clk, drain_cycles);
-    }
     void stop_checking() {
-        settle();
+        wait_for_checks(drain_cycles);
         checking = false;
     }
     void start_checking() {
         // what a timeout left on its way to the slave has arrived by now
-        master.idle(2 * timeout);
+        master.idle(2 * timeout_cycles);
         checking = true;
-    }
-    void finish_boards() {
-        settle();
-        write_board.finish();
-        read_board.finish();
     }
 
     void pass_through() {
@@ -184,7 +148,7 @@ private:
 
     // an answer that takes half of the timeout is slow, not hung
     void slow_slave() {
-        slave.set_latency(timeout / 2);
+        slave.set_latency(timeout_cycles / 2);
         for(int i = 0; i < 8; i++){
             const uint64_t address = uint64_t(rng() % memory_words) * 4;
             const std::vector<uint64_t> data = {uint64_t(0x1234 + i)};
@@ -210,13 +174,13 @@ private:
         const sctb::axi_response response = master.write(0x40, 0xdeadbeef);
         const int64_t took = cycles_since(start);
         if(response != sctb::axi_response::slverr) error(sctb::format("a write to a hung slave was answered with %s, not SLVERR", sctb::to_string(response)));
-        if(took < timeout) error(sctb::format("a write to a hung slave was given up after %lld cycles, before the timeout of %d", static_cast<long long>(took), timeout));
-        if(took > timeout + margin) error(sctb::format("a write to a hung slave took %lld cycles to be given up, the timeout is %d", static_cast<long long>(took), timeout));
+        if(took < timeout_cycles) error(sctb::format("a write to a hung slave was given up after %lld cycles, before the timeout of %d", static_cast<long long>(took), timeout_cycles));
+        if(took > timeout_cycles + margin) error(sctb::format("a write to a hung slave took %lld cycles to be given up, the timeout is %d", static_cast<long long>(took), timeout_cycles));
         slave.set_hung(false);
-        master.idle(timeout);
+        master.idle(timeout_cycles);
         // the bus is free again
         if(master.write(0x44, 0x1) != sctb::axi_response::okay) error("a write after a timeout was not answered with okay");
-        master.idle(timeout);
+        master.idle(timeout_cycles);
     }
 
     void hung_read() {
@@ -226,73 +190,27 @@ private:
         const sctb::axi_response response = master.read(0x40, data);
         const int64_t took = cycles_since(start);
         if(response != sctb::axi_response::slverr) error(sctb::format("a read from a hung slave was answered with %s, not SLVERR", sctb::to_string(response)));
-        if(took < timeout) error(sctb::format("a read from a hung slave was given up after %lld cycles, before the timeout of %d", static_cast<long long>(took), timeout));
-        if(took > timeout + margin) error(sctb::format("a read from a hung slave took %lld cycles to be given up, the timeout is %d", static_cast<long long>(took), timeout));
+        if(took < timeout_cycles) error(sctb::format("a read from a hung slave was given up after %lld cycles, before the timeout of %d", static_cast<long long>(took), timeout_cycles));
+        if(took > timeout_cycles + margin) error(sctb::format("a read from a hung slave took %lld cycles to be given up, the timeout is %d", static_cast<long long>(took), timeout_cycles));
         slave.set_hung(false);
-        master.idle(timeout);
+        master.idle(timeout_cycles);
         if(master.read(0x44, data) != sctb::axi_response::okay) error("a read after a timeout was not answered with okay");
     }
 
-    const axi_watchdog_model &model;
-    sctb::axi_master &master;
-    sctb::axi_slave &slave;
-    const sctb::clock &clk;
-    sc_signal<bool> &reset;
-    sctb::scoreboard<sctb::axi_write> &write_board;
-    sctb::scoreboard<sctb::axi_read> &read_board;
-    sctb::trace &trace;
-    int64_t n_vectors;
-    std::mt19937_64 rng;
+    const axi_watchdog_model model;
+    // the interface the device is a slave of, driven, and the one it drives, answered
+    sctb::axi_driver upstream{*this, "axi_in"};
+    sctb::axi_responder downstream{*this, "axi_out"};
+    sctb::axi_master &master = upstream.get_master();
+    sctb::axi_slave &slave = downstream.get_slave();
+    // the sequence says what the slave has to see of each transaction it sends, the monitor of the interface of the
+    // slave hands what it saw to the scoreboards
+    sctb::axi_boards downstream_boards{*this, "downstream", model, &axi_watchdog_model::compare, &axi_watchdog_model::compare_read, downstream};
+    const int64_t n_vectors = vectors(2000);
+    std::mt19937_64 rng{1};
+    // whether the transactions that reach the slave are the ones the scoreboards expect. It is off while the test
+    // makes the watchdog time out
     bool checking = true;
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
-
-    constexpr int64_t default_vectors = 2000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-
-    // the clock and the reset
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    // the device
-    Vaxi_watchdog_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    // the interface the device is a slave of, driven, and the one it drives, answered
-    sctb::axi_driver upstream("axi_in", clk);
-    sctb::axi_responder downstream("axi_out", clk);
-    upstream.connect(dut);
-    downstream.connect(dut);
-
-    // the waveform, written when the command line has --trace=<file>
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(upstream);
-    trace.add(downstream);
-    trace.add_dut(dut);
-    trace.define_stages(axi_watchdog_sequence::stage_names());
-
-    // the checking: the sequence says what the slave has to see of each transaction it sends, and the monitor of the
-    // interface of the slave hands what it saw to the scoreboards
-    const axi_watchdog_model model;
-    sctb::scoreboard<sctb::axi_write> write_board("downstream_writes", model, &axi_watchdog_model::compare, clk.get_period());
-    sctb::scoreboard<sctb::axi_read> read_board("downstream_reads", model, &axi_watchdog_model::compare_read, clk.get_period());
-
-    axi_watchdog_sequence sequence(model, upstream.get_master(), downstream.get_slave(), clk, reset, write_board, read_board, trace, n_vectors);
-
-    sctb::axi_monitor monitor("downstream_monitor", downstream.get_bus(), clk);
-    monitor.add_write_listener([&](const sctb::axi_write &write) {if(sequence.is_checking()) write_board.observe(write);});
-    monitor.add_read_listener([&](const sctb::axi_read &read) {if(sequence.is_checking()) read_board.observe(read);});
-
-    sctb::spawn("sequence", sequence, &axi_watchdog_sequence::run);
-
-    // a watchdog that does not answer leaves the master waiting for ever, which is what the timeout is for
-    const int result = sctb::run(sc_time(20, SC_MS));
-    dut.final();
-    return result;
-}
+SCTB_MAIN(axi_watchdog_tb)

@@ -35,23 +35,14 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <map>
-#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Vaxil_arbiter_shim.h"
-#include "sctb/axil.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/coverage.hpp"
-#include "sctb/options.hpp"
-#include "sctb/report.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
-#include "sctb/verilator.hpp"
+#include "sctb/testbench.hpp"
 
 constexpr int masters = 3;
 constexpr int slaves = 8;
@@ -98,60 +89,22 @@ public:
         if(expected.response != sctb::axi_response::okay) wanted.data = actual.data;
         return sctb::compare(wanted, actual);
     }
+    /// A slave is only checked for the address of a read, what it answers is checked on the master
+    std::string compare_read_address(const sctb::axil_read &expected, const sctb::axil_read &actual) const {
+        return expected.address == actual.address ? std::string() : sctb::format("a read of %s", sctb::hex(actual.address, 8).c_str());
+    }
 
 private:
     std::map<uint64_t, uint32_t> memory;
 };
 
-/// What a slave has to see, in any order: every transaction that is expected has to come exactly once
-class unordered_check {
-public:
-    explicit unordered_check(std::string name) : name(std::move(name)) {}
-
-    void expect_write(const sctb::axil_write &write) {writes.push_back(write);}
-    void expect_read(uint64_t address) {reads.push_back(address);}
-
-    void observe_write(const sctb::axil_write &write) {
-        const auto found = std::find_if(writes.begin(), writes.end(), [&](const sctb::axil_write &expected) {return sctb::compare(expected, write).empty();});
-        if(found == writes.end()) {
-            sctb::reporter::instance().error(sctb::format("[%s] a write to %s that nobody sent, or that came twice", name.c_str(), sctb::hex(write.address, 8).c_str()));
-            return;
-        }
-        writes.erase(found);
-    }
-
-    void observe_read(const sctb::axil_read &read) {
-        const auto found = std::find(reads.begin(), reads.end(), read.address);
-        if(found == reads.end()) {
-            sctb::reporter::instance().error(sctb::format("[%s] a read of %s that nobody sent, or that came twice", name.c_str(), sctb::hex(read.address, 8).c_str()));
-            return;
-        }
-        reads.erase(found);
-    }
-
-    void finish() const {
-        if(!writes.empty() || !reads.empty()) {
-            sctb::reporter::instance().error(sctb::format("[%s] %zu writes and %zu reads never arrived", name.c_str(), writes.size(), reads.size()));
-        }
-    }
-
-private:
-    std::string name;
-    std::vector<sctb::axil_write> writes;
-    std::vector<uint64_t> reads;
-};
-
-using write_board = sctb::scoreboard<sctb::axil_write>;
-using read_board = sctb::scoreboard<sctb::axil_read>;
-
 /// The traffic of one master: a thread for its writes and one for its reads
 class master_traffic {
 public:
-    master_traffic(int index, axil_arbiter_model &model, sctb::axil_master &master, const sctb::clock &clk,
-                   write_board &writes, read_board &reads, std::vector<std::unique_ptr<unordered_check>> &slave_checks,
-                   sctb::coverpoint &targets, int64_t n_vectors) :
-        index(index), model(model), master(master), clk(clk), writes(writes), reads(reads), slave_checks(slave_checks),
-        targets(targets), n_vectors(n_vectors), rng(100 + index) {}
+    master_traffic(int index, axil_arbiter_model &model, sctb::axil_master &master, const sctb::clock &clk, sctb::axil_boards &boards,
+                   sctb::array<sctb::axil_unordered_boards> &slave_boards, sctb::coverpoint &targets, int64_t n_vectors) :
+        index(index), model(model), master(master), clk(clk), boards(boards), slave_boards(slave_boards), targets(targets),
+        n_vectors(n_vectors), rng(100 + index) {}
 
     void run_writes() {
         for(int64_t i = 0; i < n_vectors; i++){
@@ -183,21 +136,22 @@ public:
     bool done() const {return writes_done && reads_done;}
 
 private:
-    // the scoreboards are told what the master has to get and the slave has to see before it is sent
+    // the boards are told what the master has to get and the slave has to see before it is sent
     void write(uint64_t address, uint32_t data, uint32_t strobe) {
         const int slave = decode(address);
         targets.hit(slave >= 0 ? slave : slaves);
         const auto expected = model.write(address, data, strobe);
-        writes.expect(expected);
-        if(slave >= 0) slave_checks[slave]->expect_write(expected);
+        boards.writes.expect(expected);
+        if(slave >= 0) slave_boards[slave].writes.expect(expected);
         master.write(address, data, strobe);
     }
 
     void read(uint64_t address) {
         const int slave = decode(address);
         targets.hit(slave >= 0 ? slave : slaves);
-        reads.expect(model.read(address));
-        if(slave >= 0) slave_checks[slave]->expect_read(address);
+        const auto expected = model.read(address);
+        boards.reads.expect(expected);
+        if(slave >= 0) slave_boards[slave].reads.expect(expected);
         uint64_t data = 0;
         master.read(address, data);
     }
@@ -206,9 +160,8 @@ private:
     axil_arbiter_model &model;
     sctb::axil_master &master;
     const sctb::clock &clk;
-    write_board &writes;
-    read_board &reads;
-    std::vector<std::unique_ptr<unordered_check>> &slave_checks;
+    sctb::axil_boards &boards;
+    sctb::array<sctb::axil_unordered_boards> &slave_boards;
     sctb::coverpoint &targets;
     int64_t n_vectors;
     std::mt19937_64 rng;
@@ -216,129 +169,86 @@ private:
     bool reads_done = false;
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
+class axil_arbiter_tb : public sctb::testbench<Vaxil_arbiter_shim> {
+public:
+    axil_arbiter_tb(int argc, char *argv[]) : testbench(argc, argv, {{"vectors", "how many vectors each master sends, the test has a default"}}) {
+        std::mt19937_64 setup_rng(1);
+        for(auto &responder : downstream) responder.get_slave().set_latency(static_cast<uint32_t>(setup_rng() % 4));
 
-    constexpr int64_t default_vectors = 1000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    Vaxil_arbiter_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    std::vector<std::unique_ptr<sctb::axil_driver>> upstream;
-    for(int k = 0; k < masters; k++){
-        upstream.push_back(std::make_unique<sctb::axil_driver>("axil_in" + std::to_string(k), clk));
-        upstream.back()->connect(dut);
-    }
-    std::vector<std::unique_ptr<sctb::axil_responder>> downstream;
-    std::mt19937_64 setup_rng(1);
-    for(int i = 0; i < slaves; i++){
-        downstream.push_back(std::make_unique<sctb::axil_responder>("axil_out" + std::to_string(i), clk));
-        downstream.back()->connect(dut);
-        downstream.back()->get_slave().set_latency(static_cast<uint32_t>(setup_rng() % 4));
-    }
-
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    for(auto &driver : upstream) trace.add(*driver);
-    for(auto &responder : downstream) trace.add(*responder);
-    trace.add_dut(dut);
-
-    axil_arbiter_model model;
-
-    // the words that are only read, in every slave and for every master
-    for(int slave = 0; slave < slaves; slave++){
-        for(int k = 0; k < masters; k++){
-            for(int word = 0; word < words_per_master; word++){
-                const uint64_t address = read_only_address(slave, k, word);
-                const auto data = static_cast<uint32_t>(setup_rng());
-                downstream[slave]->get_slave().poke(address, data);
-                model.poke(address, data);
+        // the words that are only read, in every slave and for every master
+        for(int slave = 0; slave < slaves; slave++){
+            for(int k = 0; k < masters; k++){
+                for(int word = 0; word < words_per_master; word++){
+                    const uint64_t address = read_only_address(slave, k, word);
+                    const auto data = static_cast<uint32_t>(setup_rng());
+                    downstream[slave].get_slave().poke(address, data);
+                    model.poke(address, data);
+                }
             }
         }
-    }
 
-    std::vector<std::unique_ptr<write_board>> master_writes;
-    std::vector<std::unique_ptr<read_board>> master_reads;
-    std::vector<std::unique_ptr<sctb::axil_monitor>> master_monitors;
-    for(int k = 0; k < masters; k++){
-        const std::string name = "master" + std::to_string(k);
-        master_writes.push_back(std::make_unique<write_board>(name + "_writes", model, &axil_arbiter_model::compare, clk.get_period()));
-        master_reads.push_back(std::make_unique<read_board>(name + "_reads", model, &axil_arbiter_model::compare_read, clk.get_period()));
-        master_monitors.push_back(std::make_unique<sctb::axil_monitor>("axil_in" + std::to_string(k) + "_monitor", upstream[k]->get_bus(), clk));
-        master_monitors.back()->add_write_listener(*master_writes.back(), &write_board::observe);
-        master_monitors.back()->add_read_listener(*master_reads.back(), &read_board::observe);
-    }
-
-    std::vector<std::unique_ptr<unordered_check>> slave_checks;
-    std::vector<std::unique_ptr<sctb::axil_monitor>> slave_monitors;
-    for(int i = 0; i < slaves; i++){
-        slave_checks.push_back(std::make_unique<unordered_check>("slave" + std::to_string(i)));
-        slave_monitors.push_back(std::make_unique<sctb::axil_monitor>("axil_out" + std::to_string(i) + "_monitor", downstream[i]->get_bus(), clk));
-        slave_monitors.back()->add_write_listener(*slave_checks.back(), &unordered_check::observe_write);
-        slave_monitors.back()->add_read_listener(*slave_checks.back(), &unordered_check::observe_read);
-    }
-
-    std::vector<std::string> target_names;
-    for(int i = 0; i < slaves; i++) target_names.push_back("slave" + std::to_string(i));
-    target_names.push_back("unmapped");
-    sctb::coverpoint targets("target", target_names);
-    sctb::covergroup coverage;
-    coverage.add(targets);
-
-    std::vector<std::unique_ptr<master_traffic>> traffic;
-    for(int k = 0; k < masters; k++){
-        traffic.push_back(std::make_unique<master_traffic>(k, model, upstream[k]->get_master(), clk, *master_writes[k], *master_reads[k],
-                                                           slave_checks, targets, n_vectors));
-    }
-
-    sctb::spawn("sequence", [&] {
-        sctb::reset_sequence(reset, clk, 4);
-        clk.wait_cycles(10);
+        // every master has to get the answers of its own transactions in its order, every slave has to see exactly
+        // the transactions sent to it, in whatever order the masters were let through
         for(int k = 0; k < masters; k++){
-            sctb::spawn("master" + std::to_string(k) + "_writes", *traffic[k], &master_traffic::run_writes);
-            sctb::spawn("master" + std::to_string(k) + "_reads", *traffic[k], &master_traffic::run_reads);
+            master_boards.emplace(*this, "master" + std::to_string(k), model, &axil_arbiter_model::compare,
+                                  &axil_arbiter_model::compare_read, upstream[k]);
+        }
+        for(int i = 0; i < slaves; i++){
+            slave_boards.emplace(*this, "slave" + std::to_string(i), model, &axil_arbiter_model::compare,
+                                 &axil_arbiter_model::compare_read_address, downstream[i]);
+        }
+        for(int k = 0; k < masters; k++){
+            traffic.emplace(k, model, upstream[k].get_master(), clk, master_boards[k], slave_boards, targets, n_vectors);
+        }
+        timeout = sc_time(100, SC_MS);
+    }
+
+    void run() override {
+        reset_dut(4, 10);
+        for(int k = 0; k < masters; k++){
+            sctb::spawn("master" + std::to_string(k) + "_writes", traffic[k], &master_traffic::run_writes);
+            sctb::spawn("master" + std::to_string(k) + "_reads", traffic[k], &master_traffic::run_reads);
         }
         // a random slave stops answering for 1 to 6 cycles, every 0 to 10 cycles
         std::mt19937_64 stall_rng(7);
-        while(!std::all_of(traffic.begin(), traffic.end(), [](const auto &t) {return t->done();})) {
-            auto &slave = downstream[stall_rng() % slaves]->get_slave();
+        while(!std::all_of(traffic.begin(), traffic.end(), [](const master_traffic &t) {return t.done();})) {
+            auto &slave = downstream[stall_rng() % slaves].get_slave();
             slave.set_hung(true);
             clk.wait_cycles(1 + static_cast<int64_t>(stall_rng() % 6));
             slave.set_hung(false);
             clk.wait_cycles(static_cast<int64_t>(stall_rng() % 11));
         }
 
-        const int64_t drain_cycles = 200;
+        wait_for_checks(200);
         for(int k = 0; k < masters; k++){
-            sctb::drain(*master_writes[k], clk, drain_cycles);
-            sctb::drain(*master_reads[k], clk, drain_cycles);
-        }
-        for(int k = 0; k < masters; k++){
-            master_writes[k]->finish();
-            master_reads[k]->finish();
             // nobody waits forever: the longest transaction of every master is bounded
-            const int64_t worst_write = master_writes[k]->get_max_latency();
-            const int64_t worst_read = master_reads[k]->get_max_latency();
-            printf("master%d: %lld writes, %lld reads, longest write %lld cycles, longest read %lld cycles\n", k,
-                   static_cast<long long>(master_writes[k]->get_checked()), static_cast<long long>(master_reads[k]->get_checked()),
+            const int64_t worst_write = master_boards[k].writes.get_max_latency();
+            const int64_t worst_read = master_boards[k].reads.get_max_latency();
+            printf("master%d: longest write %lld cycles, longest read %lld cycles\n", k,
                    static_cast<long long>(worst_write), static_cast<long long>(worst_read));
             if(worst_write > latency_bound || worst_read > latency_bound) {
                 sctb::reporter::instance().error(sctb::format("[master%d] a transaction took longer than %lld cycles", k, static_cast<long long>(latency_bound)));
             }
         }
-        for(auto &check : slave_checks) check->finish();
-        coverage.report();
-        sctb::finish();
-    });
+        end_test();
+    }
 
-    const int result = sctb::run(sc_time(100, SC_MS));
-    dut.final();
-    return result;
-}
+private:
+    axil_arbiter_model model;
+    sctb::array<sctb::axil_driver> upstream{*this, "axil_in", masters};
+    sctb::array<sctb::axil_responder> downstream{*this, "axil_out", slaves};
+    sctb::array<sctb::axil_boards> master_boards;
+    sctb::array<sctb::axil_unordered_boards> slave_boards;
+    sctb::coverpoint targets{*this, "target", target_names()};
+    const int64_t n_vectors = vectors(1000);
+    sctb::array<master_traffic> traffic;
+
+    static std::vector<std::string> target_names() {
+        std::vector<std::string> names;
+        for(int i = 0; i < slaves; i++) names.push_back("slave" + std::to_string(i));
+        names.push_back("unmapped");
+        return names;
+    }
+};
+
+SCTB_MAIN(axil_arbiter_tb)

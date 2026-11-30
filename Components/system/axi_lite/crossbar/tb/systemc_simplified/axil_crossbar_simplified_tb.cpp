@@ -37,23 +37,12 @@
 #include <deque>
 #include <functional>
 #include <map>
-#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Vaxil_crossbar_simplified_shim.h"
-#include "sctb/axil.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/coverage.hpp"
-#include "sctb/options.hpp"
-#include "sctb/progress.hpp"
-#include "sctb/report.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
-#include "sctb/verilator.hpp"
+#include "sctb/testbench.hpp"
 
 constexpr int slaves = 8;
 // the words of a slave that are written, and the ones that are only read while the writes run alongside
@@ -114,33 +103,19 @@ private:
     std::map<uint64_t, uint32_t> memory;
 };
 
-class axil_crossbar_sequence {
+class axil_crossbar_simplified_tb : public sctb::testbench<Vaxil_crossbar_simplified_shim> {
 public:
-    using write_board = sctb::scoreboard<sctb::axil_write>;
-    using read_board = sctb::scoreboard<sctb::axil_read>;
+    axil_crossbar_simplified_tb(int argc, char *argv[]) : testbench(argc, argv) {
+        // the monitor of every slave hands what the slave saw to a write and a read scoreboard of its own
+        for(int i = 0; i < slaves; i++){
+            slave_boards.emplace(*this, "slave" + std::to_string(i), model, &axil_crossbar_model::compare,
+                                 &axil_crossbar_model::compare_read, downstream[i]);
+        }
+        timeout = sc_time(20, SC_MS);
+    }
 
-    axil_crossbar_sequence(
-        axil_crossbar_model &model,
-        sctb::axil_master &master,
-        std::vector<std::unique_ptr<sctb::axil_responder>> &responders,
-        const sctb::clock &clk,
-        sc_signal<bool> &reset,
-        write_board &master_writes,
-        read_board &master_reads,
-        std::vector<std::unique_ptr<write_board>> &slave_writes,
-        std::vector<std::unique_ptr<read_board>> &slave_reads,
-        sctb::coverpoint &targets,
-        sctb::coverpoint &responses,
-        sctb::covergroup &coverage,
-        int64_t n_vectors
-    ) :
-        model(model), master(master), responders(responders), clk(clk), reset(reset), master_writes(master_writes),
-        master_reads(master_reads), slave_writes(slave_writes), slave_reads(slave_reads), targets(targets),
-        responses(responses), coverage(coverage), n_vectors(n_vectors), rng(1) {}
-
-    void run() {
-        sctb::reset_sequence(reset, clk, 4);
-        clk.wait_cycles(10);
+    void run() override {
+        reset_dut(4, 10);
         sctb::spawn("reads", [this] {read_thread();});
 
         // the words that are only read, so that the reads that run alongside the writes have something to check
@@ -148,7 +123,7 @@ public:
             for(int word = 0; word < read_only_words; word++){
                 const uint64_t address = read_only_address(slave, word);
                 const auto data = static_cast<uint32_t>(rng());
-                responders[slave]->get_slave().poke(address, data);
+                downstream[slave].get_slave().poke(address, data);
                 model.poke(address, data);
             }
         }
@@ -162,9 +137,9 @@ public:
         progress.finish();
 
         // 2. writes and reads at the same time, every slave with its own latency, no errors
-        for(auto &responder : responders){
-            responder->get_slave().set_latency(static_cast<uint32_t>(rng() % 4));
-            responder->get_slave().set_response(sctb::axi_response::okay);
+        for(auto &responder : downstream){
+            responder.get_slave().set_latency(static_cast<uint32_t>(rng() % 4));
+            responder.get_slave().set_response(sctb::axi_response::okay);
         }
         read_jobs.push_back([this] {concurrent_reads();});
         concurrent_writes();
@@ -174,17 +149,7 @@ public:
         for(int i = 0; i < 20; i++) one_at_a_time(uint64_t(slaves + rng() % 8) << 28 | uint64_t(rng() % written_words) << 2);
 
         // everything that was sent has to have come out
-        const int64_t drain_cycles = 200;
-        sctb::drain(master_writes, clk, drain_cycles);
-        sctb::drain(master_reads, clk, drain_cycles);
-        for(auto &board : slave_writes) sctb::drain(*board, clk, drain_cycles);
-        for(auto &board : slave_reads) sctb::drain(*board, clk, drain_cycles);
-        master_writes.finish();
-        master_reads.finish();
-        for(auto &board : slave_writes) board->finish();
-        for(auto &board : slave_reads) board->finish();
-        coverage.report();
-        sctb::finish();
+        end_test(200);
     }
 
 private:
@@ -202,8 +167,8 @@ private:
         sctb::axi_response slave_response = sctb::axi_response::okay;
         if(slave >= 0) {
             if(rng() % 8 == 0) slave_response = sctb::axi_response::slverr;
-            responders[slave]->get_slave().set_latency(static_cast<uint32_t>(rng() % 4));
-            responders[slave]->get_slave().set_response(slave_response);
+            downstream[slave].get_slave().set_latency(static_cast<uint32_t>(rng() % 4));
+            downstream[slave].get_slave().set_response(slave_response);
         }
         if(rng() % 3 != 0) {
             write(address, slave_response);
@@ -211,7 +176,7 @@ private:
             read_jobs.push_back([this, address, slave_response] {read(address, slave_response);});
             wait_for_reads();
         }
-        if(slave >= 0) responders[slave]->get_slave().set_response(sctb::axi_response::okay);
+        if(slave >= 0) downstream[slave].get_slave().set_response(sctb::axi_response::okay);
     }
 
     // the scoreboards are told what the master has to get and the slave has to see before it is sent
@@ -219,8 +184,8 @@ private:
         const int slave = model.decode(address);
         const auto expected = model.write(address, static_cast<uint32_t>(rng()), rng() % 16, slave_response);
         responses.hit(response_bin(expected.response));
-        master_writes.expect(expected);
-        if(slave >= 0) slave_writes[slave]->expect(expected);
+        master_boards.writes.expect(expected);
+        if(slave >= 0) slave_boards[slave].writes.expect(expected);
         master.write(address, expected.data, expected.strobe);
     }
 
@@ -228,8 +193,8 @@ private:
         const int slave = model.decode(address);
         const auto expected = model.read(address, slave_response);
         responses.hit(response_bin(expected.response));
-        master_reads.expect(expected);
-        if(slave >= 0) slave_reads[slave]->expect(expected);
+        master_boards.reads.expect(expected);
+        if(slave >= 0) slave_boards[slave].reads.expect(expected);
         uint64_t data = 0;
         master.read(address, data);
     }
@@ -266,93 +231,21 @@ private:
         while(!read_jobs.empty() || reading) clk.wait_cycles(1);
     }
 
-    axil_crossbar_model &model;
-    sctb::axil_master &master;
-    std::vector<std::unique_ptr<sctb::axil_responder>> &responders;
-    const sctb::clock &clk;
-    sc_signal<bool> &reset;
-    write_board &master_writes;
-    read_board &master_reads;
-    std::vector<std::unique_ptr<write_board>> &slave_writes;
-    std::vector<std::unique_ptr<read_board>> &slave_reads;
-    sctb::coverpoint &targets;
-    sctb::coverpoint &responses;
-    sctb::covergroup &coverage;
-    int64_t n_vectors;
-    std::mt19937_64 rng;
+    axil_crossbar_model model;
+    // the interface the device is a slave of, driven, and the ones it drives, answered
+    sctb::axil_driver upstream{*this, "axil_in0"};
+    sctb::array<sctb::axil_responder> downstream{*this, "axil_out", slaves};
+    sctb::axil_master &master = upstream.get_master();
+    // the sequence says what the master has to get and every slave has to see, the monitors of the interfaces hand
+    // what was seen to the scoreboards
+    sctb::axil_boards master_boards{*this, "master", model, &axil_crossbar_model::compare, &axil_crossbar_model::compare_read, upstream};
+    sctb::array<sctb::axil_boards> slave_boards;
+    sctb::coverpoint targets{*this, "target", axil_crossbar_model::target_names()};
+    sctb::coverpoint responses{*this, "response", {"okay", "slverr", "decerr"}};
+    const int64_t n_vectors = vectors(2000);
+    std::mt19937_64 rng{1};
     std::deque<std::function<void()>> read_jobs;
     bool reading = false;
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
-
-    constexpr int64_t default_vectors = 2000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-
-    // the clock and the reset
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    // the device
-    Vaxil_crossbar_simplified_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    // the interface the device is a slave of, driven, and the ones it drives, answered
-    sctb::axil_driver upstream("axil_in0", clk);
-    upstream.connect(dut);
-    std::vector<std::unique_ptr<sctb::axil_responder>> downstream;
-    for(int i = 0; i < slaves; i++){
-        downstream.push_back(std::make_unique<sctb::axil_responder>("axil_out" + std::to_string(i), clk));
-        downstream.back()->connect(dut);
-    }
-
-    // the waveform, written when the command line has --trace=<file>
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(upstream);
-    for(auto &responder : downstream) trace.add(*responder);
-    trace.add_dut(dut);
-
-    // the checking: the sequence says what the master has to get and every slave has to see, and the monitors of the
-    // interfaces hand what was seen to the scoreboards
-    axil_crossbar_model model;
-    axil_crossbar_sequence::write_board master_writes("master_writes", model, &axil_crossbar_model::compare, clk.get_period());
-    axil_crossbar_sequence::read_board master_reads("master_reads", model, &axil_crossbar_model::compare_read, clk.get_period());
-    std::vector<std::unique_ptr<axil_crossbar_sequence::write_board>> slave_writes;
-    std::vector<std::unique_ptr<axil_crossbar_sequence::read_board>> slave_reads;
-    for(int i = 0; i < slaves; i++){
-        const std::string name = "slave" + std::to_string(i);
-        slave_writes.push_back(std::make_unique<axil_crossbar_sequence::write_board>(name + "_writes", model, &axil_crossbar_model::compare, clk.get_period()));
-        slave_reads.push_back(std::make_unique<axil_crossbar_sequence::read_board>(name + "_reads", model, &axil_crossbar_model::compare_read, clk.get_period()));
-    }
-
-    sctb::coverpoint targets("target", axil_crossbar_model::target_names());
-    sctb::coverpoint responses("response", {"okay", "slverr", "decerr"});
-    sctb::covergroup coverage;
-    coverage.add(targets);
-    coverage.add(responses);
-
-    axil_crossbar_sequence sequence(model, upstream.get_master(), downstream, clk, reset, master_writes, master_reads,
-                                    slave_writes, slave_reads, targets, responses, coverage, n_vectors);
-
-    sctb::axil_monitor master_monitor("axil_in0_monitor", upstream.get_bus(), clk);
-    master_monitor.add_write_listener(master_writes, &axil_crossbar_sequence::write_board::observe);
-    master_monitor.add_read_listener(master_reads, &axil_crossbar_sequence::read_board::observe);
-
-    std::vector<std::unique_ptr<sctb::axil_monitor>> slave_monitors;
-    for(int i = 0; i < slaves; i++){
-        slave_monitors.push_back(std::make_unique<sctb::axil_monitor>("axil_out" + std::to_string(i) + "_monitor", downstream[i]->get_bus(), clk));
-        slave_monitors.back()->add_write_listener(*slave_writes[i], &axil_crossbar_sequence::write_board::observe);
-        slave_monitors.back()->add_read_listener(*slave_reads[i], &axil_crossbar_sequence::read_board::observe);
-    }
-
-    sctb::spawn("sequence", sequence, &axil_crossbar_sequence::run);
-
-    const int result = sctb::run(sc_time(20, SC_MS));
-    dut.final();
-    return result;
-}
+SCTB_MAIN(axil_crossbar_simplified_tb)

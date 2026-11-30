@@ -16,24 +16,14 @@
 // Self checking testbench for the model of the floating point multiplier IP that fcore_multiplier_ip becomes under Verilator,
 // the reference is the C++ compiler. The two input streams are driven in the same cycle.
 
-#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Vfcore_multiplier_ip_shim.h"
+#include "sctb/testbench.hpp"
 #include "fp32.hpp"
-#include "sctb/axis.hpp"
-#include "sctb/checks.hpp"
-#include "sctb/clocking.hpp"
-#include "sctb/coverage.hpp"
-#include "sctb/options.hpp"
-#include "sctb/progress.hpp"
-#include "sctb/report.hpp"
-#include "sctb/run.hpp"
-#include "sctb/scoreboard.hpp"
-#include "sctb/trace.hpp"
 
 /// What the multiplier does: the float product of the two operands, with a denormal result flushed to zero
 class fcore_multiplier_model {
@@ -73,16 +63,15 @@ private:
 /// Reset, a stream of random operations, wait for the pipeline to empty, then the checks of the totals.
 /// Every operation is put on the two input streams in the same cycle and the result it must give is said right after,
 /// the scoreboard compares it with what comes out
-class fcore_multiplier_sequence {
+class fcore_multiplier_tb : public sctb::testbench<Vfcore_multiplier_ip_shim> {
 public:
-    fcore_multiplier_sequence(const fcore_multiplier_model &model, sctb::axis_source<> &operand_a, sctb::axis_source<> &operand_b, const sctb::clock &clk,
-                   sc_signal<bool> &reset, sctb::scoreboard<sctb::axis_beat<>> &scoreboard, sctb::coverpoint &result_classes,
-                   sctb::covergroup &coverage, int64_t n_vectors) :
-        model(model), a(operand_a.get_master()), b(operand_b.get_master()), clk(clk), reset(reset), scoreboard(scoreboard),
-        result_classes(result_classes), coverage(coverage), n_vectors(n_vectors), rng(1) {}
+    fcore_multiplier_tb(int argc, char *argv[]) : testbench(argc, argv) {
+        // the sink hands what comes out to the scoreboard
+        scoreboard.watch(result);
+    }
 
-    void run() {
-        sctb::reset_sequence(reset, clk, reset_cycles);
+    void run() override {
+        reset_dut(reset_cycles);
 
         sctb::progress progress(n_vectors);
         const sc_time start = sc_time_stamp();
@@ -106,12 +95,9 @@ public:
 
         a.idle();
         b.idle();
-        sctb::drain(scoreboard, clk, latency + drain_cycles);
-        scoreboard.finish();
+        wait_for_checks(latency + drain_cycles);
         sctb::check_latency(scoreboard, latency);
-        coverage.report();
-        sctb::reporter::instance().info(sctb::format("%lld vectors checked", static_cast<long long>(scoreboard.get_checked())));
-        sctb::finish();
+        end_test();
     }
 
 private:
@@ -121,63 +107,18 @@ private:
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
 
-    const fcore_multiplier_model &model;
-    sctb::axis_master<> &a;
-    sctb::axis_master<> &b;
-    const sctb::clock &clk;
-    sc_signal<bool> &reset;
-    sctb::scoreboard<sctb::axis_beat<>> &scoreboard;
-    sctb::coverpoint &result_classes;
-    sctb::covergroup &coverage;
-    int64_t n_vectors;
-    std::mt19937_64 rng;
+    const fcore_multiplier_model model;
+    // the two streams going in, driven, and the one coming out, answered
+    sctb::axis_source<> operand_a{*this, "a", 32};
+    sctb::axis_source<> operand_b{*this, "b", 32};
+    sctb::axis_sink<> result{*this, "result", 32};
+    sctb::axis_master<> &a = operand_a.get_master();
+    sctb::axis_master<> &b = operand_b.get_master();
+    // the sequence says what each operation must give
+    sctb::scoreboard<sctb::axis_beat<>> scoreboard{*this, "fcore_multiplier_ip", model, &fcore_multiplier_model::compare};
+    sctb::coverpoint result_classes{*this, "result class", fp32::binary_class_names()};
+    const int64_t n_vectors = vectors(10000000);
+    std::mt19937_64 rng{1};
 };
 
-int sc_main(int argc, char *argv[]) {
-    Verilated::commandArgs(argc, argv);
-    sctb::init();
-
-    constexpr int64_t default_vectors = 10000000;
-    const sctb::options options(argc, argv);
-    const int64_t n_vectors = options.get_positional_integer(0, default_vectors);
-    const fcore_multiplier_model model;
-
-    // the clock and the reset
-    sctb::clock clk("clock");
-    sc_signal<bool> reset("reset");
-
-    // the device
-    Vfcore_multiplier_ip_shim dut("dut");
-    dut.clock(clk.get_signal());
-    dut.reset(reset);
-
-    // the two streams going in, driven, and the one coming out, answered and watched
-    sctb::axis_source<> operand_a("a", clk, 32);
-    sctb::axis_source<> operand_b("b", clk, 32);
-    sctb::axis_sink<> result("result", clk, 32);
-    operand_a.connect(dut);
-    operand_b.connect(dut);
-    result.connect(dut);
-
-    // the waveform, written when the command line has --trace=<file>
-    sctb::trace trace(options, clk);
-    trace.add("reset", reset);
-    trace.add(operand_a);
-    trace.add(operand_b);
-    trace.add(result);
-
-    // the checking: the sequence says what each operation must give, the sink hands what comes out to the scoreboard
-    sctb::scoreboard<sctb::axis_beat<>> scoreboard("fcore_multiplier_ip", model, &fcore_multiplier_model::compare, clk.get_period());
-    sctb::coverpoint result_classes("result class", fp32::binary_class_names());
-    sctb::covergroup coverage;
-    coverage.add(result_classes);
-
-    result.add_listener(scoreboard, &sctb::scoreboard<sctb::axis_beat<>>::observe);
-
-    fcore_multiplier_sequence sequence(model, operand_a, operand_b, clk, reset, scoreboard, result_classes, coverage, n_vectors);
-    sctb::spawn("sequence", sequence, &fcore_multiplier_sequence::run);
-
-    const int result_code = sctb::run();
-    dut.final();
-    return result_code;
-}
+SCTB_MAIN(fcore_multiplier_tb)
