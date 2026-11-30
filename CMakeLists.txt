@@ -36,3 +36,18 @@ add_subdirectory(Components/system/fcore/alu/ip/tb/systemc/reciprocal)
 add_subdirectory(Components/system/fcore/tb/systemc/core)
 add_subdirectory(Components/system/floating_point_ip/fp32_to_fp64/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/fp64_to_fp32/tb/systemc)
+
+# The fuzzing test of fCore builds the program generator and the emulator of the fCore toolchain as part of this project,
+# from the source of the toolchain next to this repository. The dependencies of the toolchain come from Conan, installed
+# for the build type of this build:
+#   conan install ../fCore_toolchain --output-folder=build/conan -s build_type=Release --build=missing
+#   cmake -S . -B build -DFCORE_FUZZING=ON
+option(FCORE_FUZZING "build the fuzzing test of fCore, and the fCore toolchain it uses" OFF)
+if(FCORE_FUZZING)
+    set(FCORE_TOOLCHAIN_SOURCE ${CMAKE_SOURCE_DIR}/../fCore_toolchain CACHE PATH "the source folder of the fCore toolchain")
+    set(FCORE_TOOLCHAIN_DEPENDENCIES ${CMAKE_BINARY_DIR}/conan CACHE PATH "the folder of the Conan files of the dependencies of the toolchain")
+    list(APPEND CMAKE_PREFIX_PATH ${FCORE_TOOLCHAIN_DEPENDENCIES})
+    set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
+    add_subdirectory(${FCORE_TOOLCHAIN_SOURCE} fcore_toolchain EXCLUDE_FROM_ALL)
+    add_subdirectory(Components/system/fcore/tb/systemc/fuzz)
+endif()

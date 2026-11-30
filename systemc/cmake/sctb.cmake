@@ -53,6 +53,7 @@ get_filename_component(SCTB_TEST_LZ4_LIBRARY_DIR ${SCTB_TEST_LZ4_LIBRARY} DIRECT
 #     RTL <the SystemVerilog files of the device>
 #     [SHIM <the file of the shim, by default <TOP>.sv next to the CMakeLists.txt>]
 #     [INCLUDES <folders for the C++ headers>]
+#     [LIBRARIES <more libraries the test links>]
 #     [VERILATOR_ARGS <more arguments for Verilator, for example -G parameters>])
 #
 # Builds the executable <target>: the testbench, linked with sctb, and the device verilated with FST tracing. The
@@ -60,7 +61,7 @@ get_filename_component(SCTB_TEST_LZ4_LIBRARY_DIR ${SCTB_TEST_LZ4_LIBRARY} DIRECT
 # of Verilator. The target names have to be unique in the whole repository, the executable is ./build/<target> and
 # it is also a test of ctest, run with its default number of vectors
 function(sctb_add_test TARGET)
-    cmake_parse_arguments(PARSE_ARGV 1 TEST "" "TOP;SHIM" "SOURCES;RTL;INCLUDES;VERILATOR_ARGS")
+    cmake_parse_arguments(PARSE_ARGV 1 TEST "" "TOP;SHIM" "SOURCES;RTL;INCLUDES;LIBRARIES;VERILATOR_ARGS")
     if(NOT TEST_TOP)
         message(FATAL_ERROR "sctb_add_test(${TARGET}): TOP is missing")
     endif()
@@ -69,7 +70,7 @@ function(sctb_add_test TARGET)
     endif()
 
     add_executable(${TARGET} ${TEST_SOURCES})
-    target_link_libraries(${TARGET} PRIVATE sctb)
+    target_link_libraries(${TARGET} PRIVATE sctb ${TEST_LIBRARIES})
     target_include_directories(${TARGET} PRIVATE ${TEST_INCLUDES} ${SCTB_TEST_LZ4_INCLUDE_DIR})
     target_link_directories(${TARGET} PRIVATE ${SCTB_TEST_LZ4_LIBRARY_DIR})
 
@@ -84,9 +85,9 @@ function(sctb_add_test TARGET)
         VERILATOR_ARGS --no-timing -Wno-fatal -Wno-lint -Wno-style ${TEST_VERILATOR_ARGS})
 
     # Verilator adds -lz, -llz4 and -lpthread to the target more than once, and the linker warns about each repeat
-    get_target_property(TEST_LIBRARIES ${TARGET} LINK_LIBRARIES)
-    list(REMOVE_DUPLICATES TEST_LIBRARIES)
-    set_target_properties(${TARGET} PROPERTIES LINK_LIBRARIES "${TEST_LIBRARIES}")
+    get_target_property(LINKED_LIBRARIES ${TARGET} LINK_LIBRARIES)
+    list(REMOVE_DUPLICATES LINKED_LIBRARIES)
+    set_target_properties(${TARGET} PROPERTIES LINK_LIBRARIES "${LINKED_LIBRARIES}")
 
     set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     add_test(NAME ${TARGET} COMMAND ${TARGET})
