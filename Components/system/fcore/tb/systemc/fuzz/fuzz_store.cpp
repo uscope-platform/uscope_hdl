@@ -39,6 +39,10 @@ namespace {
             check(sqlite3_bind_text(handle, index, value.c_str(), static_cast<int>(value.size()), SQLITE_TRANSIENT));
             return *this;
         }
+        statement &bind(int index, const std::optional<uint32_t> &value) {
+            check(value.has_value() ? sqlite3_bind_int64(handle, index, *value) : sqlite3_bind_null(handle, index));
+            return *this;
+        }
         statement &bind(int index, const std::vector<uint32_t> &words) {
             check(sqlite3_bind_blob(handle, index, words.data(), static_cast<int>(words.size() * sizeof(uint32_t)), SQLITE_TRANSIENT));
             return *this;
@@ -109,6 +113,16 @@ fuzz_store::fuzz_store(const std::string &path) {
             core INTEGER,
             emulator INTEGER
         );
+        CREATE TABLE IF NOT EXISTS divergences(
+            program INTEGER REFERENCES programs(id),
+            instruction INTEGER,
+            opcode TEXT,
+            text TEXT,
+            register INTEGER,
+            core INTEGER,
+            emulator INTEGER,
+            operands TEXT
+        );
     )");
 }
 
@@ -145,7 +159,8 @@ void fuzz_store::finish_run(int64_t run, int64_t failed) {
 }
 
 int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
-                                  const std::vector<register_difference> &differences) {
+                                  const std::vector<register_difference> &differences,
+                                  const std::optional<program_divergence> &divergence) {
     // a program and its rows go in together
     execute("BEGIN");
     statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference) VALUES(?, ?, ?, ?, ?, ?, ?)");
@@ -162,6 +177,14 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
     for(const register_difference &difference : differences){
         statement row(database, "INSERT INTO differences(program, register, core, emulator) VALUES(?, ?, ?, ?)");
         row.bind(1, id).bind(2, difference.reg).bind(3, difference.core).bind(4, difference.emulator);
+        row.step();
+    }
+    if(divergence.has_value()) {
+        statement row(database, "INSERT INTO divergences(program, instruction, opcode, text, register, core, emulator, operands) "
+                                "VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+        row.bind(1, id).bind(3, divergence->opcode).bind(4, divergence->text).bind(5, divergence->reg).bind(6, divergence->core)
+           .bind(7, divergence->emulator).bind(8, divergence->operands);
+        if(divergence->instruction >= 0) row.bind(2, divergence->instruction);
         row.step();
     }
     execute("COMMIT");

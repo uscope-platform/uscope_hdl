@@ -37,6 +37,24 @@ struct fuzz_settings {
     bool quiet = false;
 };
 
+/// An instruction of a program, in program order
+struct fuzz_instruction {
+    std::string text;
+    std::string opcode;
+    /// the register it writes, -1 for one that writes none
+    int destination = -1;
+    /// the registers it reads, and their values in the emulator when it is issued
+    std::vector<uint32_t> sources;
+    std::vector<uint32_t> source_values;
+};
+
+/// A result the emulator wrote to a register, and the instruction it comes from
+struct fuzz_writeback {
+    uint32_t instruction;
+    uint32_t reg;
+    uint32_t value;
+};
+
 /// One program: the image of the instruction store, the values the registers have to hold when it starts, and the
 /// registers of channel 0 that the emulator of the toolchain has at its end
 struct fuzz_case {
@@ -46,8 +64,22 @@ struct fuzz_case {
     std::vector<uint32_t> expected;
     /// the program as C, to report it
     std::string reference;
+    /// the instructions of the program, decoded from the image
+    std::vector<fuzz_instruction> instructions;
+    /// the results the emulator wrote to the registers, in the order it wrote them
+    std::vector<fuzz_writeback> emulator_writes;
     /// what went wrong when the toolchain could not make the case, empty otherwise
     std::string error;
+};
+
+/// A program of a single instruction followed by nops, to measure the latency of its unit on the core
+struct latency_probe {
+    std::string opcode;
+    /// its opcode in the binary, which the decoder hands the ALU
+    uint32_t binary_opcode;
+    std::vector<uint32_t> image;
+    /// the latency the toolchain uses for it, in instructions
+    int table_latency;
 };
 
 class fuzz_source {
@@ -60,6 +92,16 @@ public:
 
     /// The next program, and what the emulator says it leaves in the registers
     fuzz_case next();
+
+    /// A program made from its image and inputs, for one read back from the database: everything but the reference is
+    /// made again, the instructions and what the emulator does with them
+    static fuzz_case analyse(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs);
+
+    /// The program of an image as assembly, from the disassembler of the toolchain
+    static std::string disassemble(const std::vector<uint32_t> &image);
+
+    /// A probe for each opcode the fuzzer makes: it reads r1 and r2, and writes r4 (which a ternary instruction also reads)
+    static std::vector<latency_probe> latency_probes();
 
 private:
     struct state;

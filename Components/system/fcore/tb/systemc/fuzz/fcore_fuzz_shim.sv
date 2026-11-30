@@ -19,13 +19,18 @@
 // is what the SystemC testbench is connected to. The axi port, which loads the program and reads the registers back
 // through the debug interface, is axi_* as sctb::axi_driver connects it. The control AXI lite port, the DMA streams and
 // the EFI streams are not used yet and are tied off. Every unit the fuzzer of the toolchain makes instructions for is in
-// the core
+// the core. The results the core writes to its register file are writeback_*, and the opcode the decoder hands
+// the ALU is exec_opcode, for the testbench to follow
 module fcore_fuzz_shim (
     input wire clock,
     input wire reset,
     input wire run,
     output wire done,
     output wire fault,
+    output wire writeback_valid,
+    output wire [31:0] writeback_dest,
+    output wire [31:0] writeback_data,
+    output wire [4:0] exec_opcode,
     input wire axi_awid,
     input wire [31:0] axi_awaddr,
     input wire [7:0] axi_awlen,
@@ -167,5 +172,10 @@ module fcore_fuzz_shim (
         .axis_dma_read_request(dma_read_request),
         .axis_dma_read_response(dma_read_response)
     );
+
+    assign writeback_valid = core.result.valid;
+    assign writeback_dest = core.result.dest;
+    assign writeback_data = core.result.data;
+    assign exec_opcode = core.exec_opcode;
 
 endmodule

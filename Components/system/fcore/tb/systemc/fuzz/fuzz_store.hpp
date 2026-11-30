@@ -23,12 +23,16 @@
 //     programs     id, run, number, outcome, cycles, image, expected, reference
 //     inputs       program, register, value
 //     differences  program, register, core, emulator
+//     divergences  program, instruction, opcode, text, register, core, emulator, operands
 //
 // The image and the expected registers are blobs of 32 bit words in the order of the machine. outcome is passed,
-// diverged, hang, fault or emulator_error
+// diverged, hang, fault or emulator_error. A divergence is the first instruction, in program order, whose result differs
+// between the core and the emulator: its index in the program (NULL when no instruction of the program writes the
+// register), what the core and the emulator wrote (NULL for one that did not), and its operands in the emulator
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +45,18 @@ struct register_difference {
     uint32_t reg;
     uint32_t core;
     uint32_t emulator;
+};
+
+/// The first instruction whose result differs between the core and the emulator
+struct program_divergence {
+    /// its index in the program, -1 when no instruction of the program writes the register
+    int64_t instruction = -1;
+    std::string opcode;
+    std::string text;
+    uint32_t reg = 0;
+    std::optional<uint32_t> core;
+    std::optional<uint32_t> emulator;
+    std::string operands;
 };
 
 struct fuzz_run_info {
@@ -76,7 +92,7 @@ public:
 
     /// A program of a run, with its outcome and the registers that differ. Returns its id
     int64_t store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
-                          const std::vector<register_difference> &differences);
+                          const std::vector<register_difference> &differences, const std::optional<program_divergence> &divergence);
 
     /// Throws std::runtime_error when there is no program with this id
     stored_program load_program(int64_t id);

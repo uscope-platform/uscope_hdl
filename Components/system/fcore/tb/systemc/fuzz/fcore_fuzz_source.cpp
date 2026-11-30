@@ -18,10 +18,124 @@
 #include <bit>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
+#include <variant>
 
 #include <spdlog/spdlog.h>
 
+#include "fcore_dis.hpp"
+#include "frontend/binary_loader.hpp"
 #include "fuzzer/fuzzer.hpp"
+
+namespace {
+
+    constexpr uint32_t registers = 64;
+
+    int register_of(const std::shared_ptr<fcore::variable> &operand) {
+        if(operand == nullptr || operand->is_constant()) return -1;
+        return static_cast<int>(operand->get_value().first);
+    }
+
+    // the instructions of the image, in program order, with the registers they write and read
+    std::vector<fuzz_instruction> decode(const std::vector<uint32_t> &image, std::string &error) {
+        std::vector<fuzz_instruction> result;
+        fcore::binary_loader loader;
+        if(auto loaded = loader.load_program(image); !loaded) {
+            error = "decoding the image: " + loaded.error().what();
+            return result;
+        }
+        for(fcore::instruction_variant instruction : loader.get_program_stream()){
+            fuzz_instruction decoded;
+            decoded.text = instruction.to_string();
+            decoded.opcode = fcore::fcore_string_map[fcore::fcore_opcodes[instruction.get_opcode()]];
+            std::visit([&](auto &&content) {
+                using type = std::decay_t<decltype(content)>;
+                if constexpr (std::is_same_v<type, fcore::register_instruction>) {
+                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b()))};
+                    decoded.destination = register_of(content.get_destination());
+                } else if constexpr (std::is_same_v<type, fcore::ternary_instruction>) {
+                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b())),
+                                       static_cast<uint32_t>(register_of(content.get_operand_c()))};
+                    decoded.destination = register_of(content.get_destination());
+                } else if constexpr (std::is_same_v<type, fcore::conversion_instruction>) {
+                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_source()))};
+                    decoded.destination = register_of(content.get_destination());
+                } else if constexpr (std::is_same_v<type, fcore::load_constant_instruction>) {
+                    decoded.destination = register_of(content.get_destination());
+                }
+            }, instruction.get_content());
+            result.push_back(decoded);
+        }
+        return result;
+    }
+
+    fuzzing_package package_of(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs) {
+        fuzzing_package package;
+        package.binary = image;
+        for(const auto &[reg, value] : inputs) package.inputs[reg] = std::bit_cast<float>(value);
+        return package;
+    }
+
+    // Steps the emulator through the program: the values of the operands of each instruction when it is issued, and
+    // the results it writes to the registers, with the instruction each one comes from, in the order it writes them
+    std::string trace(const fuzzing_package &package, fuzz_case &result) {
+        std::vector<uint32_t> memory(registers, 0);
+        for(const auto &[reg, value] : package.inputs) memory[reg] = std::bit_cast<uint32_t>(value);
+        result.emulator_writes.clear();
+
+        auto record = [&](const fcore::debug_checkpoint &checkpoint) {
+            for(const fcore::emulator_writeback &write : checkpoint.writebacks) result.emulator_writes.push_back({write.instruction, write.destination, write.data});
+            for(uint32_t reg = 0; reg < registers && reg < checkpoint.memory_view.size(); reg++) memory[reg] = checkpoint.memory_view[reg];
+        };
+        auto operands = [&](size_t index) {
+            if(index >= result.instructions.size()) return;
+            fuzz_instruction &instruction = result.instructions[index];
+            instruction.source_values.clear();
+            for(uint32_t reg : instruction.sources) instruction.source_values.push_back(reg < registers ? memory[reg] : 0);
+        };
+
+        fcore::emulator_v2::emulator_manager emulator;
+        if(auto set = emulator.set_fuzz_package("fuzz_core", package); !set) return "tracing: " + set.error().what();
+        operands(0);
+        // a breakpoint is not taken on the instruction a run starts from, so the first stop is after the first instruction
+        if(auto added = emulator.add_breakpoint("fuzz_core", 1); !added) return "tracing: " + added.error().what();
+        auto first = emulator.emulate();
+        if(!first) return "tracing: " + first.error().what();
+        if(first.value().has_value()) {
+            fcore::debug_checkpoint checkpoint = first.value().value();
+            while(true){
+                record(checkpoint);
+                if(checkpoint.completed_round) break;
+                operands(checkpoint.breakpoint);
+                auto stepped = emulator.step_over();
+                if(!stepped) return "tracing: " + stepped.error().what();
+                checkpoint = stepped.value();
+            }
+        }
+        return {};
+    }
+
+    // the registers of channel 0 at the end of the program, as the fuzzer of the toolchain emulates it
+    std::string emulate(const fuzzing_package &package, std::vector<uint32_t> &expected) {
+        fcore::emulator_v2::emulator_manager emulator;
+        if(auto set = emulator.set_fuzz_package("fuzz_core", package); !set) return set.error().what();
+        if(auto emulated = emulator.emulate(); !emulated) return emulated.error().what();
+        auto memory = emulator.dump_memory("fuzz_core", 0);
+        if(!memory) return memory.error().what();
+        expected = std::move(memory).value();
+        return {};
+    }
+
+    // what the emulator leaves in the registers, the instructions, and how the emulator gets there
+    void analyse_into(const fuzzing_package &package, fuzz_case &result) {
+        result.error = emulate(package, result.expected);
+        if(!result.error.empty()) return;
+        result.instructions = decode(package.binary, result.error);
+        if(!result.error.empty()) return;
+        result.error = trace(package, result);
+    }
+
+}
 
 struct fuzz_source::state {
     std::optional<fcore::fuzzer> generator;
@@ -50,11 +164,69 @@ fuzz_case fuzz_source::next() {
     result.image = package.binary;
     for(const auto &[reg, value] : package.inputs) result.inputs[reg] = std::bit_cast<uint32_t>(value);
     result.reference = package.reference;
-    auto emulated = fuzzer_state->generator->emulate(package);
-    if(emulated) {
-        result.expected = std::move(emulated).value();
-    } else {
-        result.error = emulated.error().what();
-    }
+    analyse_into(package, result);
     return result;
+}
+
+fuzz_case fuzz_source::analyse(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs) {
+    fuzz_case result;
+    result.image = image;
+    result.inputs = inputs;
+    analyse_into(package_of(image, inputs), result);
+    return result;
+}
+
+std::string fuzz_source::disassemble(const std::vector<uint32_t> &image) {
+    fcore::fcore_dis disassembler(image);
+    if(const auto &failure = disassembler.get_error(); failure.has_value()) return "the image can not be disassembled: " + failure->what();
+    return disassembler.get_disassembled_program_text();
+}
+
+std::vector<latency_probe> fuzz_source::latency_probes() {
+    using namespace fcore;
+    const std::vector<opcode_table_t> opcodes = {
+        opcode_ldc, opcode_itf, opcode_fti, opcode_not, opcode_rec, opcode_abs, opcode_popcnt, opcode_xor, opcode_add, opcode_sub,
+        opcode_mul, opcode_bgt, opcode_ble, opcode_beq, opcode_bne, opcode_and, opcode_or, opcode_satp, opcode_satn, opcode_bset,
+        opcode_bsel, opcode_csel
+    };
+    auto reg = [](const std::string &name) {return std::make_shared<variable>(name);};
+    // the result of the instruction comes out long before the nops are over
+    constexpr int nops = 24;
+
+    std::vector<latency_probe> probes;
+    for(opcode_table_t opcode : opcodes){
+        instruction_stream program;
+        switch(fcore_op_types[opcode]){
+            case isa_register_instruction:
+                program.push_back(instruction_variant(register_instruction(opcode, reg("r1"), reg("r2"), reg("r4"))));
+                break;
+            case isa_conversion_instruction:
+                program.push_back(instruction_variant(conversion_instruction(opcode, reg("r1"), reg("r4"))));
+                break;
+            case isa_load_constant_instruction:
+                program.push_back(instruction_variant(load_constant_instruction(opcode, reg("r4"), std::make_shared<variable>("constant", 2.5f))));
+                break;
+            case isa_ternary_instruction:
+                // a ternary instruction has operand a and the destination in the same register
+                program.push_back(instruction_variant(ternary_instruction(opcode, reg("r4"), reg("r1"), reg("r2"), reg("r4"))));
+                break;
+            default:
+                continue;
+        }
+        for(int i = 0; i < nops; i++) program.push_back(instruction_variant(independent_instruction(opcode_nop)));
+        program.push_back(instruction_variant(independent_instruction(opcode_stop)));
+
+        std::map<std::string, std::vector<uint32_t>> dma_map;
+        auto allocation = std::make_shared<std::map<std::string, std::vector<io_map_entry>>>();
+        binary_generator writer;
+        writer.process_stream(program, dma_map, allocation, false);
+
+        latency_probe probe;
+        probe.opcode = fcore_string_map[fcore_opcodes[opcode]];
+        probe.binary_opcode = fcore_opcodes[opcode];
+        probe.image = writer.generate_hex(false);
+        probe.table_latency = fcore_execution_latencies[opcode];
+        probes.push_back(probe);
+    }
+    return probes;
 }
