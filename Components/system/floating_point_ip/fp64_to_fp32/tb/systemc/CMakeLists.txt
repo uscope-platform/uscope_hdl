@@ -13,30 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# cmake -S . -B build && cmake --build build && ./build/test [number of vectors]
-cmake_minimum_required(VERSION 3.20)
-
-# the simulation is much faster with optimizations, which a configure without a build type does not have
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release)
-endif()
-
-project(fp_fp64_to_fp32_tb CXX)
-
-set(COMPONENTS ${CMAKE_CURRENT_LIST_DIR}/../../../../..)
-
-find_package(verilator REQUIRED)
-add_subdirectory(${COMPONENTS}/../systemc sctb)
-
-add_executable(test test.cpp)
-target_link_libraries(test PRIVATE sctb)
-
-# interfaces_no_timing.sv is interfaces.sv without the tasks that need the timing support of Verilator
-verilate(test SYSTEMC
-    TOP_MODULE fp_fp64_to_fp32_shim
-    PREFIX Vfp_fp64_to_fp32_shim
-    SOURCES
-        ${COMPONENTS}/Common/interfaces_no_timing.sv
-        ${CMAKE_CURRENT_LIST_DIR}/../../rtl/fp_fp64_to_fp32.sv
-        ${CMAKE_CURRENT_LIST_DIR}/fp_fp64_to_fp32_shim.sv
-    VERILATOR_ARGS --no-timing -Wno-fatal -Wno-lint -Wno-style)
+# Built by the CMakeLists.txt at the root of the repository:
+#   cmake -S <repository> -B build && cmake --build build --target fp64_to_fp32 && ./build/fp64_to_fp32 [number of vectors]
+sctb_add_test(fp64_to_fp32
+    SOURCES test.cpp
+    TOP fp_fp64_to_fp32_shim
+    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/fp64_to_fp32/rtl/fp_fp64_to_fp32.sv)

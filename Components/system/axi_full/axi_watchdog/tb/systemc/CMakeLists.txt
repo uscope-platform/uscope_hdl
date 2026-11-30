@@ -13,38 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# cmake -S . -B build && cmake --build build && ./build/test [number of vectors]
-cmake_minimum_required(VERSION 3.20)
-
-project(axi_watchdog_tb CXX)
-
-set(COMPONENTS ${CMAKE_CURRENT_LIST_DIR}/../../../../..)
-
-find_package(verilator REQUIRED)
-add_subdirectory(${COMPONENTS}/../systemc sctb)
-
-add_executable(test axi_watchdog_tb.cpp)
-target_link_libraries(test PRIVATE sctb)
-
-# interfaces_no_timing.sv is interfaces.sv without the tasks that need the timing support of Verilator
-verilate(test SYSTEMC
-    TOP_MODULE axi_watchdog_shim
-    PREFIX Vaxi_watchdog_shim
-    TRACE_FST
-    SOURCES
-        ${COMPONENTS}/Common/interfaces_no_timing.sv
-        ${CMAKE_CURRENT_LIST_DIR}/../../rtl/axi_watchdog.sv
-        ${CMAKE_CURRENT_LIST_DIR}/axi_watchdog_shim.sv
-    VERILATOR_ARGS --no-timing -Wno-fatal -Wno-lint -Wno-style)
-
-# the tracer writes FST through lz4, which Verilator links by name
-find_path(LZ4_INCLUDE_DIR lz4.h REQUIRED)
-find_library(LZ4_LIBRARY lz4 REQUIRED)
-get_filename_component(LZ4_LIBRARY_DIR ${LZ4_LIBRARY} DIRECTORY)
-target_include_directories(test PRIVATE ${LZ4_INCLUDE_DIR})
-target_link_directories(test PRIVATE ${LZ4_LIBRARY_DIR})
-
-# Verilator adds -lz, -llz4 and -lpthread to the target more than once, and the linker warns about each repeat
-get_target_property(TEST_LIBRARIES test LINK_LIBRARIES)
-list(REMOVE_DUPLICATES TEST_LIBRARIES)
-set_target_properties(test PROPERTIES LINK_LIBRARIES "${TEST_LIBRARIES}")
+# Built by the CMakeLists.txt at the root of the repository:
+#   cmake -S <repository> -B build && cmake --build build --target axi_watchdog && ./build/axi_watchdog [number of vectors]
+sctb_add_test(axi_watchdog
+    SOURCES axi_watchdog_tb.cpp
+    TOP axi_watchdog_shim
+    RTL ${SCTB_COMPONENTS}/system/axi_full/axi_watchdog/rtl/axi_watchdog.sv)

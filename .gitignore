@@ -155,3 +155,6 @@ Components/system/floating_point_ip/fti/fti
 Components/system/fcore/sim_verilator.sh
 .vscode/c_cpp_properties.json
 .DS_Store
+
+# the build of the SystemC testbenches, from the CMakeLists.txt at the root
+/build/
