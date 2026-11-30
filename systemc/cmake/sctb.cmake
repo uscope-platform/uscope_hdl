@@ -33,6 +33,10 @@ endif()
 set(SCTB_COMPONENTS ${CMAKE_CURRENT_LIST_DIR}/../../Components)
 get_filename_component(SCTB_COMPONENTS ${SCTB_COMPONENTS} ABSOLUTE)
 
+# VERILATOR_ROOT, which the installation of Verilator sets, is where find_package looks for it
+if(POLICY CMP0144)
+    cmake_policy(SET CMP0144 NEW)
+endif()
 find_package(verilator REQUIRED)
 if(NOT TARGET sctb)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/.. sctb)

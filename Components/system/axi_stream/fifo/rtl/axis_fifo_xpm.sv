@@ -28,6 +28,22 @@ module axis_fifo_xpm #(
    axi_stream.master out
 );
 
+`ifdef VERILATOR
+
+   // the Xilinx FIFO has no model in Verilator, axis_fifo does the same
+   axis_fifo #(
+      .DATA_WIDTH(DATA_WIDTH),
+      .DEST_WIDTH(DEST_WIDTH),
+      .USER_WIDTH(USER_WIDTH),
+      .FIFO_DEPTH(FIFO_DEPTH)
+   ) fifo (
+      .clock(clock),
+      .reset(reset),
+      .in(in),
+      .out(out)
+   );
+
+`else
 
    xpm_fifo_axis #(
       .FIFO_DEPTH(FIFO_DEPTH),
@@ -55,5 +71,7 @@ module axis_fifo_xpm #(
       .s_axis_tlast(in.tlast),
       .s_axis_tvalid(in.valid)
    );
+
+`endif
 
 endmodule

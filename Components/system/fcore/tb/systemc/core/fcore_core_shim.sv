@@ -1,0 +1,165 @@
+// Copyright 2026 University of Nottingham
+// Author: Filippo Savi <filssavi@gmail.com>
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+`timescale 10ns / 1ns
+
+// fCore with plain ports instead of interfaces: Verilator can not have interface ports on the top level module, so this
+// is what the SystemC testbench is connected to. The axi port, which loads the program and reads the registers back
+// through the debug interface, is axi_* as sctb::axi_driver connects it. The control AXI lite port, the DMA streams and
+// the EFI streams are not used yet and are tied off
+module fcore_core_shim (
+    input wire clock,
+    input wire reset,
+    input wire run,
+    output wire done,
+    output wire fault,
+    input wire axi_awid,
+    input wire [31:0] axi_awaddr,
+    input wire [7:0] axi_awlen,
+    input wire [2:0] axi_awsize,
+    input wire [1:0] axi_awburst,
+    input wire axi_awlock,
+    input wire [3:0] axi_awcache,
+    input wire [2:0] axi_awprot,
+    input wire [3:0] axi_awqos,
+    input wire [3:0] axi_awregion,
+    input wire axi_awuser,
+    input wire axi_awvalid,
+    output wire axi_awready,
+    input wire [31:0] axi_wdata,
+    input wire [3:0] axi_wstrb,
+    input wire axi_wlast,
+    input wire axi_wuser,
+    input wire axi_wvalid,
+    output wire axi_wready,
+    output wire axi_bid,
+    output wire [1:0] axi_bresp,
+    output wire axi_buser,
+    output wire axi_bvalid,
+    input wire axi_bready,
+    input wire axi_arid,
+    input wire [31:0] axi_araddr,
+    input wire [7:0] axi_arlen,
+    input wire [2:0] axi_arsize,
+    input wire [1:0] axi_arburst,
+    input wire axi_arlock,
+    input wire [3:0] axi_arcache,
+    input wire [2:0] axi_arprot,
+    input wire [3:0] axi_arqos,
+    input wire [3:0] axi_arregion,
+    input wire axi_aruser,
+    input wire axi_arvalid,
+    output wire axi_arready,
+    output wire axi_rid,
+    output wire [31:0] axi_rdata,
+    output wire [1:0] axi_rresp,
+    output wire axi_rlast,
+    output wire axi_ruser,
+    output wire axi_rvalid,
+    input wire axi_rready
+);
+
+    AXI axi();
+
+    assign axi.AWID = axi_awid;
+    assign axi.AWADDR = axi_awaddr;
+    assign axi.AWLEN = axi_awlen;
+    assign axi.AWSIZE = axi_awsize;
+    assign axi.AWBURST = axi_awburst;
+    assign axi.AWLOCK = axi_awlock;
+    assign axi.AWCACHE = axi_awcache;
+    assign axi.AWPROT = axi_awprot;
+    assign axi.AWQOS = axi_awqos;
+    assign axi.AWREGION = axi_awregion;
+    assign axi.AWUSER = axi_awuser;
+    assign axi.AWVALID = axi_awvalid;
+    assign axi_awready = axi.AWREADY;
+    assign axi.WDATA = axi_wdata;
+    assign axi.WSTRB = axi_wstrb;
+    assign axi.WLAST = axi_wlast;
+    assign axi.WUSER = axi_wuser;
+    assign axi.WVALID = axi_wvalid;
+    assign axi_wready = axi.WREADY;
+    assign axi_bid = axi.BID;
+    assign axi_bresp = axi.BRESP;
+    assign axi_buser = axi.BUSER;
+    assign axi_bvalid = axi.BVALID;
+    assign axi.BREADY = axi_bready;
+    assign axi.ARID = axi_arid;
+    assign axi.ARADDR = axi_araddr;
+    assign axi.ARLEN = axi_arlen;
+    assign axi.ARSIZE = axi_arsize;
+    assign axi.ARBURST = axi_arburst;
+    assign axi.ARLOCK = axi_arlock;
+    assign axi.ARCACHE = axi_arcache;
+    assign axi.ARPROT = axi_arprot;
+    assign axi.ARQOS = axi_arqos;
+    assign axi.ARREGION = axi_arregion;
+    assign axi.ARUSER = axi_aruser;
+    assign axi.ARVALID = axi_arvalid;
+    assign axi_arready = axi.ARREADY;
+    assign axi_rid = axi.RID;
+    assign axi_rdata = axi.RDATA;
+    assign axi_rresp = axi.RRESP;
+    assign axi_rlast = axi.RLAST;
+    assign axi_ruser = axi.RUSER;
+    assign axi_rvalid = axi.RVALID;
+    assign axi.RREADY = axi_rready;
+
+    axi_stream efi_arguments();
+    axi_stream efi_results();
+    axi_lite control_axi();
+    axi_stream dma_write();
+    axi_stream dma_read_request();
+    axi_stream dma_read_response();
+
+    assign efi_arguments.ready = 1;
+    assign efi_results.valid = 0;
+    assign efi_results.data = 0;
+    assign efi_results.tlast = 1;
+
+    assign control_axi.AWVALID = 0;
+    assign control_axi.WVALID = 0;
+    assign control_axi.ARVALID = 0;
+    assign control_axi.BREADY = 1;
+    assign control_axi.RREADY = 1;
+
+    assign dma_write.valid = 0;
+    assign dma_read_request.valid = 0;
+    assign dma_read_response.ready = 1;
+
+    fCore #(
+        .INIT_FILE(""),
+        .ENABLE_DEBUG_INTERFACE("TRUE")
+    ) core (
+        .clock(clock),
+        .axi_clock(clock),
+        .reset(reset),
+        .reset_axi(reset),
+        .run(run),
+        .n_channels(),
+        .done(done),
+        .fault(fault),
+        .efi_start(),
+        .efi_arguments(efi_arguments),
+        .efi_results(efi_results),
+        .control_axi_in(control_axi),
+        .axi(axi),
+        .axis_dma_write(dma_write),
+        .axis_dma_read_request(dma_read_request),
+        .axis_dma_read_response(dma_read_response)
+    );
+
+endmodule
