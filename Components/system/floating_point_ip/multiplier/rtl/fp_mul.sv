@@ -23,12 +23,39 @@ module fp_mul (
 );
 
     // out.ready enables the whole pipeline, when it is low every register holds its value
-    // the three inputs are expected to be valid together
+    // the two inputs are expected to be valid together
     assign in_a.ready = out.ready;
     assign in_b.ready = out.ready;
 
     wire inputs_valid;
     assign inputs_valid = in_a.valid & in_b.valid;
+
+    // zeros, infinities and NaNs skip the datapath, the result is decided on the inputs and carried to the output
+    wire product_sign;
+    assign product_sign = in_a.data[31] ^ in_b.data[31];
+
+    wire a_is_nan, a_is_infinity, a_is_zero, b_is_nan, b_is_infinity, b_is_zero;
+    assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
+    assign a_is_infinity = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] == 0);
+    assign a_is_zero = (in_a.data[30:0] == 0);
+    assign b_is_nan = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] != 0);
+    assign b_is_infinity = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] == 0);
+    assign b_is_zero = (in_b.data[30:0] == 0);
+
+    // an infinity times zero is a NaN
+    wire infinity_times_zero;
+    assign infinity_times_zero = (a_is_infinity & b_is_zero) | (a_is_zero & b_is_infinity);
+
+    reg [31:0] special_result;
+    always_comb begin
+        special_result = {product_sign, 8'hFF, 23'b0};
+        if(a_is_zero | b_is_zero)begin
+            special_result = {product_sign, 31'b0};
+        end
+        if(a_is_nan | b_is_nan | infinity_times_zero)begin
+            special_result = 32'h7FC00000;
+        end
+    end
 
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
@@ -43,9 +70,13 @@ module fp_mul (
     reg [23:0] s0_b_mantissa = 0;
 
     reg stage_0_valid = 0;
+    reg s0_special = 0;
+    reg [31:0] s0_special_result = 0;
 
     always_ff @(posedge clock) if(out.ready) begin
         stage_0_valid <= inputs_valid;
+        s0_special <= (in_a.data[30:23] == 8'hFF) | (in_b.data[30:23] == 8'hFF) | a_is_zero | b_is_zero;
+        s0_special_result <= special_result;
         if(inputs_valid)begin
             s0_a_sign <= in_a.data[31];
             s0_a_exponent <= (in_a.data[30:23] == 0) ? 8'd1 : in_a.data[30:23];
@@ -60,11 +91,13 @@ module fp_mul (
     /////////////////////////////////////////
     //       stage 1: add exponents.       //
     /////////////////////////////////////////
-    
+
     reg [23:0] s1_a_mantissa = 0;
     reg [23:0] s1_b_mantissa = 0;
 
     reg stage_1_valid = 0;
+    reg s1_special = 0;
+    reg [31:0] s1_special_result = 0;
 
     reg signed [9:0] exponent_sum = 0;
     reg s1_sign = 0;
@@ -75,6 +108,8 @@ module fp_mul (
         s1_b_mantissa <= s0_b_mantissa;
 
         stage_1_valid <= stage_0_valid;
+        s1_special <= s0_special;
+        s1_special_result <= s0_special_result;
 
         exponent_sum <= 10'(s0_a_exponent + s0_b_exponent) - 127;
         s1_sign <= s0_a_sign ^ s0_b_sign;
@@ -87,12 +122,16 @@ module fp_mul (
 
     reg [47:0] s2_mantissa_result = 0;
     reg stage_2_valid = 0;
+    reg s2_special = 0;
+    reg [31:0] s2_special_result = 0;
 
     reg s2_sign = 0;
     reg signed [9:0] s2_exponent = 0;
 
     always_ff @(posedge clock) if(out.ready) begin
         stage_2_valid <= stage_1_valid;
+        s2_special <= s1_special;
+        s2_special_result <= s1_special_result;
         s2_exponent <= exponent_sum;
         s2_sign <= s1_sign;
         s2_mantissa_result <= s1_a_mantissa * s1_b_mantissa;
@@ -103,9 +142,60 @@ module fp_mul (
     //     stage 3: normalize result       //
     /////////////////////////////////////////
 
+    function automatic [5:0] msb_index (
+        input [47:0] value
+    );
+        msb_index = 0;
+        for(integer i = 0; i < 48; i = i + 1)begin
+            if(value[i]) msb_index = i;
+        end
+    endfunction
+
+    function automatic [5:0] trailing_zeros (
+        input [47:0] value
+    );
+        trailing_zeros = 48;
+        for(integer i = 47; i >= 0; i = i - 1)begin
+            if(value[i]) trailing_zeros = i;
+        end
+    endfunction
+
+    // the hidden bit is moved to bit 46: a product of two normal numbers has it at 46 or at 47,
+    // a denormal operand leaves it lower and it needs to be shifted left
+    wire [5:0] product_msb;
+    assign product_msb = msb_index(s2_mantissa_result);
+
+    wire signed [9:0] left_shift;
+    assign left_shift = 10'sd46 - $signed({4'b0, product_msb});
+
+    // the exponent can not go below 1, a result that would need more is left denormal (hidden bit lower than 46)
+    // when the exponent is already below 1 this is negative, the product is shifted right to make a denormal
+    wire signed [9:0] max_left_shift;
+    assign max_left_shift = s2_exponent - 10'sd1;
+
+    wire signed [9:0] shift;
+    assign shift = (left_shift > max_left_shift) ? max_left_shift : left_shift;
+
+    wire [9:0] right_shift;
+    assign right_shift = -shift;
+
+    reg [46:0] shifted_mantissa;
+    reg shifted_sticky;
+    always_comb begin
+        if(shift < 0)begin
+            // the bits that fall off the right go in the sticky bit
+            shifted_mantissa = s2_mantissa_result >> right_shift;
+            shifted_sticky = right_shift > trailing_zeros(s2_mantissa_result);
+        end else begin
+            shifted_mantissa = s2_mantissa_result << shift;
+            shifted_sticky = 0;
+        end
+    end
 
     reg s3_sign = 0;
     reg stage_3_valid = 0;
+    reg s3_special = 0;
+    reg [31:0] s3_special_result = 0;
     reg signed [9:0] s3_exponent = 0;
     reg [46:0] s3_mantissa = 0;
     reg s3_sticky = 0;
@@ -113,40 +203,45 @@ module fp_mul (
     always_ff @(posedge clock) if(out.ready) begin
         s3_sign <= s2_sign;
         stage_3_valid <= stage_2_valid;
-        if(s2_mantissa_result[47]) begin
-            s3_exponent <= s2_exponent + 1;
-            s3_mantissa <= s2_mantissa_result[47:1];
-            s3_sticky <= s2_mantissa_result[0];
-        end else begin
-            s3_exponent <= s2_exponent;
-            s3_mantissa <= s2_mantissa_result[46:0];
-            s3_sticky <= 0;
-        end
+        s3_special <= s2_special;
+        s3_special_result <= s2_special_result;
+        s3_exponent <= s2_exponent - shift;
+        s3_mantissa <= shifted_mantissa;
+        s3_sticky <= shifted_sticky;
     end
 
     /////////////////////////////////////////
     //           stage 4: round            //
     /////////////////////////////////////////
-    
+
 
     wire guard = s3_mantissa[22];
     wire sticky = s3_sticky | |s3_mantissa[21:0];
 
     wire round_up;
-    assign round_up = guard & (sticky | s3_mantissa[23]); 
-        
+    assign round_up = guard & (sticky | s3_mantissa[23]);
 
-        wire [24:0] rounded_mantissa;
-        assign rounded_mantissa = {1'b0, s3_mantissa[46:23]} + {24'b0, round_up};
 
-        wire carry;
-        wire signed [9:0] rounded_exponent;
-        assign carry = rounded_mantissa[24];
-        assign rounded_exponent = s3_exponent + $signed({9'b0, carry});
+    wire [24:0] rounded_mantissa;
+    assign rounded_mantissa = {1'b0, s3_mantissa[46:23]} + {24'b0, round_up};
+
+    // a mantissa that rounds up to 2.0 bumps the exponent
+    wire carry;
+    wire signed [9:0] rounded_exponent;
+    assign carry = rounded_mantissa[24];
+    assign rounded_exponent = s3_exponent + $signed({9'b0, carry});
 
     always_ff @(posedge clock) if(out.ready) begin
         out.valid <= stage_3_valid;
-        out.data <= {s3_sign,rounded_exponent[7:0], rounded_mantissa[22:0]};
+        if(s3_special)begin
+            out.data <= s3_special_result;
+        end else if(rounded_exponent >= 10'sd255)begin
+            // overflow, round to nearest gives infinity
+            out.data <= {s3_sign, 8'hFF, 23'b0};
+        end else begin
+            // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
+            out.data <= {s3_sign, (rounded_mantissa[23] | carry) ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};
+        end
     end
-    
+
 endmodule
