@@ -52,7 +52,37 @@ module fcore_adder_ip (
 
 
 
-`ifdef VERILATOR
+`ifdef FCORE_OWN_FP
+    // fp_add instead of the Xilinx IP, with the same latency of 5 cycles. fp_add does not carry the user of operand a,
+    // which is the register the result goes to, so it is carried here. As in the IP, its dest and tlast are 0 and
+    // nothing is held back: the output of fp_add is always ready, which enables its whole pipeline
+
+    axi_stream sum();
+    assign sum.ready = 1'b1;
+
+    fp_add adder (
+        .clock(clock),
+        .in_a(enabled_operand_a),
+        .in_b(enabled_operand_b),
+        .operation(enabled_operation),
+        .out(sum)
+    );
+
+    reg [31:0] user_delay [4:0];
+
+    always_ff @(posedge clock) begin
+        user_delay[0] <= enabled_operand_a.user;
+        for(integer i = 1; i < 5; i = i + 1)begin
+            user_delay[i] <= user_delay[i-1];
+        end
+    end
+
+    assign result.valid = sum.valid;
+    assign result.data = sum.data;
+    assign result.user = user_delay[4];
+    assign result.dest = 0;
+    assign result.tlast = 1'b0;
+`elsif VERILATOR
     // Model of the Xilinx floating point IP for Verilator, which can not run it. The operands are widened to double
     // with fp_fp32_to_fp64, added in double precision with the real system functions and narrowed to float with
     // fp_fp64_to_fp32. The latency is the one of the IP: 2 + 1 + 2 = 5 cycles.

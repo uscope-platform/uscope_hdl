@@ -41,7 +41,36 @@ module fcore_multiplier_ip (
     assign operand_b.ready = enabled_operand_b.ready & enable;
 
 
-`ifdef VERILATOR
+`ifdef FCORE_OWN_FP
+    // fp_mul instead of the Xilinx IP, with the same latency of 5 cycles. fp_mul does not carry the user of operand a,
+    // which is the register the result goes to, so it is carried here. As in the IP, its dest and tlast are 0 and
+    // nothing is held back: the output of fp_mul is always ready, which enables its whole pipeline
+
+    axi_stream product();
+    assign product.ready = 1'b1;
+
+    fp_mul multiplier (
+        .clock(clock),
+        .in_a(enabled_operand_a),
+        .in_b(enabled_operand_b),
+        .out(product)
+    );
+
+    reg [31:0] user_delay [4:0];
+
+    always_ff @(posedge clock) begin
+        user_delay[0] <= enabled_operand_a.user;
+        for(integer i = 1; i < 5; i = i + 1)begin
+            user_delay[i] <= user_delay[i-1];
+        end
+    end
+
+    assign result.valid = product.valid;
+    assign result.data = product.data;
+    assign result.user = user_delay[4];
+    assign result.dest = 0;
+    assign result.tlast = 1'b0;
+`elsif VERILATOR
     // Model of the Xilinx floating point IP for Verilator, which can not run it. The operands are widened to double
     // with fp_fp32_to_fp64, multiplied in double precision with the real system functions and narrowed to float with
     // fp_fp64_to_fp32. The latency is the one of the IP: 2 + 1 + 2 = 5 cycles.
