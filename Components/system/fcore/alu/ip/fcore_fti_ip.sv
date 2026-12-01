@@ -32,7 +32,37 @@ module fcore_itf_ip (
     assign operand_a.ready = enabled_operand_a.ready & enable;
 
 
-`ifdef VERILATOR
+`ifdef FCORE_OWN_FP
+    // fp_itf instead of the Xilinx IP, with the same latency of 3 cycles. fp_itf does not carry the user of the operand,
+    // which is the register the result goes to, so it is carried here. As in the IP, its dest and tlast are 0 and
+    // nothing is held back
+
+    axi_stream converted();
+    assign converted.ready = 1'b1;
+
+    fp_itf #(
+        .INPUT_WIDTH(32)
+    ) converter (
+        .clock(clock),
+        .reset(reset),
+        .in(enabled_operand_a),
+        .out(converted)
+    );
+
+    reg [31:0] user_delay [2:0];
+
+    always_ff @(posedge clock) begin
+        user_delay[0] <= enabled_operand_a.user;
+        user_delay[1] <= user_delay[0];
+        user_delay[2] <= user_delay[1];
+    end
+
+    assign result.valid = converted.valid;
+    assign result.data = converted.data;
+    assign result.user = user_delay[2];
+    assign result.dest = 0;
+    assign result.tlast = 1'b0;
+`elsif VERILATOR
     // Model of the Xilinx floating point IP for Verilator, which can not run it. The operand is a signed 32 bit integer.
     // It is converted to double with the real system functions, which is exact, and narrowed to float with fp_fp64_to_fp32,
     // which rounds to nearest even. The latency is the one of the IP: 1 + 2 = 3 cycles.

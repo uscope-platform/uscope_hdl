@@ -38,5 +38,6 @@ sctb_add_test(fcore_fuzz
     SOURCES fcore_fuzz_tb.cpp fuzz_store.cpp
     TOP fcore_fuzz_shim
     RTL ${FCORE_RTL}
+    VERILATOR_ARGS ${FCORE_VERILATOR_ARGS}
     LIBRARIES fcore_fuzz_source SQLite::SQLite3)
 target_compile_definitions(fcore_fuzz PRIVATE FCORE_FUZZ_HDL_VERSION="${HDL_VERSION}" FCORE_FUZZ_TOOLCHAIN_VERSION="${TOOLCHAIN_VERSION}")

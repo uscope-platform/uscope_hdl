@@ -49,3 +49,9 @@ set(FCORE_RTL
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_efi_memory_handler.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_tracer.sv
 )
+
+# the floating point units of the core, the Xilinx IP or fCore's own: FCORE_OWN_FP, and the arguments Verilator needs for
+# them in FCORE_VERILATOR_ARGS
+include(${CMAKE_CURRENT_LIST_DIR}/../../alu/ip/fcore_own_fp.cmake)
+list(APPEND FCORE_RTL ${FCORE_OWN_FP_RTL})
+set(FCORE_VERILATOR_ARGS ${FCORE_OWN_FP_VERILATOR_ARGS})

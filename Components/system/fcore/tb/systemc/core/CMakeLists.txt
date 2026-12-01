@@ -21,4 +21,5 @@ include(${CMAKE_CURRENT_LIST_DIR}/../fcore_rtl.cmake)
 sctb_add_test(fcore_core
     SOURCES fcore_core_tb.cpp
     TOP fcore_core_shim
-    RTL ${FCORE_RTL})
+    RTL ${FCORE_RTL}
+    VERILATOR_ARGS ${FCORE_VERILATOR_ARGS})
