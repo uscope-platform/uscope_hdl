@@ -15,7 +15,7 @@
 
 
 // Self checking testbench for fp_add, the reference is the single precision addition of the C++ compiler.
-// Infinities and NaNs are not generated, fp_add does not handle them yet, and no result overflows
+// A NaN only has to be a NaN, its payload is not checked
 
 #include <algorithm>
 #include <cstdlib>
@@ -43,7 +43,7 @@ public:
         uint32_t a = normal(rng);
         uint32_t b = normal(rng);
         const int exponent_a = (a & exponent_mask) >> 23;
-        switch(rng() % 8){
+        switch(rng() % 10){
             case 0:
                 break;
             case 1:
@@ -69,13 +69,86 @@ public:
                 a = pack(a >> 31, 1 + rng() % 3, a & mantissa_mask);
                 b = pack(b >> 31, 1 + rng() % 3, b & mantissa_mask);
                 break;
-            default:
+            case 7:
                 // the smaller operand lands on the guard, round and sticky bits
                 b = pack(b >> 31, clamp_exponent(exponent_a - 22 - static_cast<int>(rng() % 6)), b & mantissa_mask);
+                break;
+            case 8:
+                // infinity or NaN, alone or with another one
+                a = special(rng);
+                if(rng() % 2) b = special(rng);
+                break;
+            default:
+                // the top of the range: the sum overflows, or rounds up to infinity from the biggest number
+                a = pack(a >> 31, max_exponent - rng() % 2, (rng() % 2) ? mantissa_mask : (a & mantissa_mask));
+                b = pack(b >> 31, max_exponent - rng() % 2, (rng() % 2) ? mantissa_mask : (b & mantissa_mask));
                 break;
         }
         if(rng() % 2) std::swap(a, b);
         return {a, b, rng() % 2 != 0};
+    }
+
+    // The directed vectors, sent before the random ones. They list the corners instead of hoping the random
+    // generator reaches them, and every one is in the four combinations of the sign of a and the operation:
+    // - the special values against each other
+    // - a, with the mantissas on the rounding edges, against b at every exponent distance from 0 to 28 on both sides:
+    //   guard, round and sticky, exact ties, the carry of the sum, the overflow, the denormals and the bottom of the range
+    // - b a single bit set at every position: the edge of the sticky bit
+    // - b a with its low bits changed, for every number of bits: a cancellation of every depth
+    std::vector<operands> directed() const {
+        std::vector<operands> list;
+        const auto all_signs = [&list](uint32_t a, uint32_t b) {
+            for(uint32_t sign_a = 0; sign_a < 2; sign_a++){
+                for(uint32_t subtract = 0; subtract < 2; subtract++){
+                    list.push_back({a | (sign_a << 31), b, subtract != 0});
+                }
+            }
+        };
+
+        const std::vector<uint32_t> special_values = {
+            0x00000000, 0x00000001, 0x007FFFFF, 0x00800000, 0x00800001, 0x33800000, 0x3F800000, 0x3FC00000,
+            0x40400000, 0x7F7FFFFF, 0x7F800000, 0x7FC00000, 0x7FA00001, 0x80000000
+        };
+        for(uint32_t a : special_values){
+            for(uint32_t b : special_values) all_signs(a, b);
+        }
+
+        const std::vector<uint32_t> edge_mantissas = {0, 1, 2, 0x3FFFFF, 0x400000, 0x400001, 0x7FFFFE, 0x7FFFFF};
+        const std::vector<int> edge_exponents = {0, 1, 2, 127, 253, 254};
+        for(int exponent_a : edge_exponents){
+            for(uint32_t mantissa_a : edge_mantissas){
+                for(uint32_t mantissa_b : edge_mantissas){
+                    for(int distance = 0; distance <= 28; distance++){
+                        for(int exponent_b : {exponent_a - distance, exponent_a + distance}){
+                            if(exponent_b < 0 || exponent_b > max_exponent) continue;
+                            all_signs(pack(0, exponent_a, mantissa_a), pack(0, exponent_b, mantissa_b));
+                        }
+                    }
+                }
+            }
+        }
+
+        for(uint32_t mantissa_a : {0x000000u, 0x400000u, 0x7FFFFFu}){
+            for(int distance = 0; distance <= 30; distance++){
+                all_signs(pack(0, 127, mantissa_a), pack(0, 127 - distance, 0));
+                for(int bit = 0; bit < 23; bit++){
+                    all_signs(pack(0, 127, mantissa_a), pack(0, 127 - distance, 1u << bit));
+                }
+            }
+        }
+
+        std::mt19937 rng(7);
+        for(int i = 0; i < 64; i++){
+            const uint32_t mantissa = rng() & mantissa_mask;
+            const uint32_t exponent = 1 + rng() % max_exponent;
+            for(int bits = 0; bits <= 23; bits++){
+                const uint32_t low_bits = (1u << bits) - 1;
+                all_signs(pack(0, exponent, mantissa), pack(0, exponent, mantissa ^ low_bits));
+                all_signs(pack(0, exponent, mantissa), pack(0, exponent, mantissa ^ (low_bits >> 1 << 1)));
+                all_signs(pack(0, exponent, mantissa), pack(0, exponent - 1, (mantissa ^ low_bits) | 0x400000));
+            }
+        }
+        return list;
     }
 
     // round to nearest even, denormals included
@@ -90,24 +163,27 @@ public:
     }
 
     std::vector<std::string> get_class_names() const {
-        return {"zero operand", "denormal operand", "subtract, exponents close", "subtract, exponents far", "add, exponents close", "add, exponents far"};
+        return {"nan operand", "infinity operand", "overflow", "zero operand", "denormal operand", "subtract, exponents close", "subtract, exponents far", "add, exponents close", "add, exponents far"};
     }
 
     size_t classify(const operands &input) const {
         const int exponent_a = (input.a & exponent_mask) >> 23;
         const int exponent_b = (input.b & exponent_mask) >> 23;
-        if((input.a & ~sign_mask) == 0 || (input.b & ~sign_mask) == 0) return 0;
-        if(exponent_a == 0 || exponent_b == 0) return 1;
+        if(is_nan(input.a) || is_nan(input.b)) return 0;
+        if(exponent_a == 255 || exponent_b == 255) return 1;
+        if(is_infinity(reference(input))) return 2;
+        if((input.a & ~sign_mask) == 0 || (input.b & ~sign_mask) == 0) return 3;
+        if(exponent_a == 0 || exponent_b == 0) return 4;
         const bool subtraction = ((input.a ^ input.b) >> 31) != input.subtract;
         const bool close = std::abs(exponent_a - exponent_b) <= 1;
-        if(subtraction) return close ? 2 : 3;
-        return close ? 4 : 5;
+        if(subtraction) return close ? 5 : 6;
+        return close ? 7 : 8;
     }
 
     /// Empty when the result is the expected one, otherwise what is wrong with it. The tag is the two operands,
     /// the operation is in the dest of the expected beat
     std::string compare(const sctb::axis_beat<> &expected, const sctb::axis_beat<> &actual, uint64_t tag) const {
-        if(actual.data != expected.data){
+        if(is_nan(expected.data) ? !is_nan(actual.data) : actual.data != expected.data){
             return sctb::format("wrong result: a = %s, b = %s, %s, out = %s, expected = %s", sctb::hex(tag >> 32, 8).c_str(),
                                 sctb::hex(tag & 0xFFFFFFFF, 8).c_str(), expected.dest ? "subtract" : "add",
                                 sctb::hex(actual.data, 8).c_str(), sctb::hex(expected.data, 8).c_str());
@@ -119,8 +195,22 @@ private:
     static constexpr uint32_t sign_mask = 0x80000000;
     static constexpr uint32_t exponent_mask = 0x7F800000;
     static constexpr uint32_t mantissa_mask = 0x007FFFFF;
-    // the biggest exponent of a normal number that can not overflow when two of them are added
-    static constexpr int max_exponent = 253;
+    // the biggest exponent of a normal number
+    static constexpr int max_exponent = 254;
+
+    static bool is_nan(uint64_t bits) {
+        return (bits & exponent_mask) == exponent_mask && (bits & mantissa_mask) != 0;
+    }
+
+    static bool is_infinity(uint64_t bits) {
+        return (bits & exponent_mask) == exponent_mask && (bits & mantissa_mask) == 0;
+    }
+
+    // an infinity or a NaN, quiet or signaling
+    static uint32_t special(std::mt19937_64 &rng) {
+        const uint32_t mantissa = (rng() % 2) ? 0 : ((rng() & mantissa_mask) | 1);
+        return pack(rng() % 2, 255, mantissa);
+    }
 
     static uint32_t pack(uint32_t sign, uint32_t exponent, uint32_t mantissa) {
         return (sign << 31) | (exponent << 23) | mantissa;
@@ -156,19 +246,15 @@ public:
 
         sctb::progress progress(n_vectors);
         const sc_time start = sc_time_stamp();
+        // the corners first, then the random ones
+        const std::vector<fp_add_model::operands> directed = model.directed();
+        for(const auto &input : directed) send(input);
         for(int64_t i = 0; i < n_vectors; i++){
             progress.update(i);
-            const fp_add_model::operands input = model.generate(rng);
-            // the three streams are valid together, fp_add takes them in the same cycle
-            a_master.put(input.a);
-            b_master.put(input.b);
-            operation_master.put(input.subtract);
-            clk.wait_cycles(1);
-            input_classes.hit(model.classify(input));
-            scoreboard.expect({model.reference(input), input.subtract, 0, false}, (static_cast<uint64_t>(input.a) << 32) | input.b);
+            send(model.generate(rng));
         }
         progress.finish();
-        sctb::check_throughput(n_vectors, sc_time_stamp() - start, clk);
+        sctb::check_throughput(n_vectors + directed.size(), sc_time_stamp() - start, clk);
 
         a_master.idle();
         b_master.idle();
@@ -179,6 +265,16 @@ public:
     }
 
 private:
+    // the three streams are valid together, fp_add takes them in the same cycle
+    void send(const fp_add_model::operands &input) {
+        a_master.put(input.a);
+        b_master.put(input.b);
+        operation_master.put(input.subtract);
+        clk.wait_cycles(1);
+        input_classes.hit(model.classify(input));
+        scoreboard.expect({model.reference(input), input.subtract, 0, false}, (static_cast<uint64_t>(input.a) << 32) | input.b);
+    }
+
     // one for each stage of fp_add: the components, the scaling, the sum, the normalization and the rounding
     static constexpr int latency = 5;
     static constexpr int reset_cycles = 4;

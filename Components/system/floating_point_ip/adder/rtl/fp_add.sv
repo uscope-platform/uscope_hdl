@@ -32,6 +32,31 @@ module fp_add (
     wire inputs_valid;
     assign inputs_valid = in_a.valid & in_b.valid & operation.valid;
 
+    // infinities and NaNs skip the datapath, the result is decided on the inputs and carried to the output
+    wire in_b_sign;
+    assign in_b_sign = in_b.data[31] ^ operation.data[0];
+
+    wire a_is_nan, a_is_infinity, b_is_nan, b_is_infinity;
+    assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
+    assign a_is_infinity = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] == 0);
+    assign b_is_nan = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] != 0);
+    assign b_is_infinity = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] == 0);
+
+    // an infinity minus itself is a NaN
+    wire infinities_cancel;
+    assign infinities_cancel = a_is_infinity & b_is_infinity & (in_a.data[31] != in_b_sign);
+
+    reg [31:0] special_result;
+    always_comb begin
+        special_result = {in_b_sign, 8'hFF, 23'b0};
+        if(a_is_infinity)begin
+            special_result = {in_a.data[31], 8'hFF, 23'b0};
+        end
+        if(a_is_nan | b_is_nan | infinities_cancel)begin
+            special_result = 32'h7FC00000;
+        end
+    end
+
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
     /////////////////////////////////////////
@@ -45,15 +70,19 @@ module fp_add (
     reg [23:0] s0_b_mantissa = 0;
 
     reg stage_0_valid = 0;
+    reg s0_special = 0;
+    reg [31:0] s0_special_result = 0;
 
     always_ff @(posedge clock) if(out.ready) begin
         stage_0_valid <= inputs_valid;
+        s0_special <= (in_a.data[30:23] == 8'hFF) | (in_b.data[30:23] == 8'hFF);
+        s0_special_result <= special_result;
         if(inputs_valid)begin
             s0_a_sign <= in_a.data[31];
             s0_a_exponent <= (in_a.data[30:23] == 0) ? 8'd1 : in_a.data[30:23];
             s0_a_mantissa <= {in_a.data[30:23] != 0, in_a.data[22:0]};
 
-            s0_b_sign <= in_b.data[31] ^ operation.data[0];
+            s0_b_sign <= in_b_sign;
             s0_b_exponent <= (in_b.data[30:23] == 0) ? 8'd1 : in_b.data[30:23];
             s0_b_mantissa <= {in_b.data[30:23] != 0, in_b.data[22:0]};
         end
@@ -67,6 +96,8 @@ module fp_add (
     reg [7:0] exponent_difference;
 
     reg stage_1_valid = 0;
+    reg s1_special = 0;
+    reg [31:0] s1_special_result = 0;
 
     reg s1_a_sign = 0;
     reg [7:0] s1_a_exponent = 0;
@@ -87,6 +118,8 @@ module fp_add (
         s1_b_mantissa <= s0_b_mantissa;
         
         stage_1_valid <= stage_0_valid;
+        s1_special <= s0_special;
+        s1_special_result <= s0_special_result;
         if(s0_a_exponent>s0_b_exponent) begin
             flip_operands <= 0;
             exponent_difference <= s0_a_exponent - s0_b_exponent;
@@ -132,6 +165,8 @@ module fp_add (
   
 
     reg stage_2_valid = 0;
+    reg s2_special = 0;
+    reg [31:0] s2_special_result = 0;
 
     reg s2_sign = 0;
     reg s2_subtraction = 0;
@@ -146,6 +181,8 @@ module fp_add (
         s2_subtraction <= s1_a_sign != s1_b_sign;
 
         stage_2_valid <= stage_1_valid;
+        s2_special <= s1_special;
+        s2_special_result <= s1_special_result;
         if(s1_a_sign == s1_b_sign)begin
             s2_result_mantissa <= shifted_mantissa_1 + shifted_mantissa_2;
         end else begin
@@ -181,12 +218,16 @@ module fp_add (
     assign shift = (left_shift > max_left_shift) ? max_left_shift[4:0] : left_shift;
 
     reg stage_3_valid = 0;
+    reg s3_special = 0;
+    reg [31:0] s3_special_result = 0;
     reg s3_sign = 0;
     reg signed [9:0] s3_exponent = 0;
     reg [23+3:0] s3_mantissa = 0;
 
     always_ff @(posedge clock) if(out.ready) begin
         stage_3_valid <= stage_2_valid;
+        s3_special <= s2_special;
+        s3_special_result <= s2_special_result;
         // an exact cancellation gives +0 in round to nearest
         if(s2_result_mantissa == 0 && s2_subtraction)begin
             s3_sign <= 0;
@@ -222,7 +263,12 @@ module fp_add (
 
     always_ff @(posedge clock) if(out.ready) begin
         out.valid <= stage_3_valid;
-        if(carry)begin
+        if(s3_special)begin
+            out.data <= s3_special_result;
+        end else if(rounded_exponent >= 10'sd255)begin
+            // overflow, round to nearest gives infinity
+            out.data <= {s3_sign, 8'hFF, 23'b0};
+        end else if(carry)begin
             out.data <= {s3_sign, rounded_exponent[7:0], 23'b0};
         end else begin
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
