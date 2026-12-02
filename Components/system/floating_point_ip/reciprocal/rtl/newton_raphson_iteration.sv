@@ -21,13 +21,15 @@
 module newton_raphson_iteration #(
     parameter integer GUESS_WIDTH = 13,
     parameter integer MANTISSA_WIDTH = 24,
-    parameter integer GUARD_BITS = 0
+    parameter integer GUARD_BITS = 0,
+    // bits kept below the mantissa in the output, for a rounding done by whoever uses the result
+    parameter integer OUT_EXTRA_BITS = 0
 )(
     input wire clock,
     input wire enable,
     input reg [GUESS_WIDTH-1:0] guess,
     input reg [MANTISSA_WIDTH-1:0] in,
-    output reg [MANTISSA_WIDTH-1:0] out
+    output reg [MANTISSA_WIDTH+OUT_EXTRA_BITS-1:0] out
 );
 
     localparam CALC_WIDTH = GUESS_WIDTH + MANTISSA_WIDTH + GUARD_BITS + 3;
@@ -41,7 +43,7 @@ module newton_raphson_iteration #(
     always_ff @(posedge clock) begin
         if(enable) begin
             // round to nearest: add half of the last bit that is dropped
-            out <= (raw_iteration + ((2*CALC_WIDTH)'(1) << (GUESS_WIDTH + GUARD_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS);
+            out <= (raw_iteration + ((2*CALC_WIDTH)'(1) << (GUESS_WIDTH + GUARD_BITS - OUT_EXTRA_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS - OUT_EXTRA_BITS);
         end
     end
 

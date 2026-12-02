@@ -106,8 +106,10 @@ public:
         const uint32_t mantissa = input & mantissa_mask;
         const uint64_t result = reference(input);
         if(exponent == 255) return mantissa ? 0 : 1;
-        if(exponent == 0) return mantissa ? 3 : 2;
+        if(exponent == 0 && mantissa == 0) return 2;
+        // only a denormal operand has a reciprocal that overflows
         if(is_infinity(result)) return 4;
+        if(exponent == 0) return 3;
         if((result & exponent_mask) == 0) return 5;
         if(mantissa == 0) return 6;
         return 7;

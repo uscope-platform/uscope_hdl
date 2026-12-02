@@ -24,7 +24,8 @@
 /// Every input is sent and the result it must give is said right after, the scoreboard compares it with what comes out
 class fp_reciprocal_tb : public sctb::testbench<Vfp_reciprocal_shim> {
 public:
-    fp_reciprocal_tb(int argc, char *argv[]) : testbench(argc, argv) {
+    fp_reciprocal_tb(int argc, char *argv[]) : testbench(argc, argv, {{"vectors", "how many random vectors to send, the test has a default"},
+                                                                      {"--seed=<n>", "the seed of the random vectors, 1 by default: run several in parallel with different seeds"}}) {
         // the sink hands what comes out to the scoreboard
         scoreboard.watch(output);
     }
@@ -61,7 +62,7 @@ private:
 
     // clock cycles from an input to its result: this is the number of pipeline stages of fp_reciprocal,
     // s0 components, s1 ROM, s2 first iteration, s3 second iteration
-    static constexpr int latency = 4;
+    static constexpr int latency = 5;
     static constexpr int reset_cycles = 4;
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
@@ -76,7 +77,7 @@ private:
     sctb::coverpoint input_classes{*this, "input class", model.get_class_names()};
     const int64_t n_vectors = vectors(10000000);
     int64_t sent = 0;
-    std::mt19937_64 rng{1};
+    std::mt19937_64 rng{static_cast<uint64_t>(opts.get_integer("seed", 1))};
 };
 
 SCTB_MAIN(fp_reciprocal_tb)
