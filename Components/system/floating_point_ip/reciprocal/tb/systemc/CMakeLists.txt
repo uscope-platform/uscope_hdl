@@ -21,3 +21,11 @@ sctb_add_test(fp_reciprocal
     RTL ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/reciprocal_rom.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/newton_raphson_iteration.sv)
+
+# every input, in parts: ./parallel_sim.sh fp_reciprocal_exhaustive 0 <parts>
+sctb_add_test(fp_reciprocal_exhaustive
+    SOURCES exhaustive.cpp
+    TOP fp_reciprocal_shim
+    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/reciprocal_rom.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/newton_raphson_iteration.sv)

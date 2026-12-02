@@ -1,14 +1,37 @@
 #!/usr/bin/env bash
 # Runs a test with several seeds at the same time and prints one summary at the end.
 #   ./parallel_sim.sh [test] [vectors per run] [number of runs]
-# The output of every run is in a log in a temporary directory, which is kept when a run fails
+# The output of every run is in a log in a temporary directory, which is kept when a run fails.
+# The progress of all the runs is printed every 5%, with the time left
 test=${1:-fp_reciprocal}
 vectors=${2:-100000000}
 runs=${3:-20}
 
 logs=$(mktemp -d)
 for seed in $(seq 1 "$runs"); do
-    ./build/"$test" "$vectors" --seed="$seed" > "$logs/seed_$seed.log" 2>&1 &
+    stdbuf -oL ./build/"$test" "$vectors" --seed="$seed" --runs="$runs" > "$logs/seed_$seed.log" 2>&1 &
+done
+
+format_time() {
+    printf "%d:%02d:%02d" $(($1 / 3600)) $(($1 % 3600 / 60)) $(($1 % 60))
+}
+
+# the progress of a run is the last percentage in its log, the one of all of them is the average
+start=$SECONDS
+next=5
+while [ -n "$(jobs -rp)" ]; do
+    sleep 1
+    total=0
+    for seed in $(seq 1 "$runs"); do
+        percent=$(grep -aoE '^ *[0-9]+%' "$logs/seed_$seed.log" | tail -1 | tr -dc '0-9')
+        total=$((total + ${percent:-0}))
+    done
+    progress=$((total / runs))
+    if [ "$progress" -ge "$next" ]; then
+        elapsed=$((SECONDS - start))
+        echo "$(printf '%3d' "$progress")%  elapsed $(format_time "$elapsed")  eta $(format_time $((elapsed * (100 - progress) / progress)))"
+        next=$((progress / 5 * 5 + 5))
+    fi
 done
 wait
 
