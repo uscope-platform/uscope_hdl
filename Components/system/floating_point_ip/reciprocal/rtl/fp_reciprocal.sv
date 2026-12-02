@@ -55,6 +55,9 @@ module fp_reciprocal #(
     // goes down by the same amount (it is 0 or negative, it is the one of a denormal with the bias of a normal number)
     wire input_is_denormal = in.data[30:23] == 8'b0;
 
+    // flushed denormals need no normalization, and its logic is not built
+    wire normalize = input_is_denormal && !FLUSH_DENORMALS;
+
     reg [4:0] leading_zeros;
     always_comb begin
         leading_zeros = 0;
@@ -63,8 +66,8 @@ module fp_reciprocal #(
         end
     end
 
-    wire [23:0] input_mantissa = input_is_denormal ? {1'b0, in.data[22:0]} << (leading_zeros + 1) : {1'b1, in.data[22:0]};
-    wire signed [9:0] input_exponent = input_is_denormal ? -10'(leading_zeros) : 10'(in.data[30:23]);
+    wire [23:0] input_mantissa = normalize ? {1'b0, in.data[22:0]} << (leading_zeros + 1) : {1'b1, in.data[22:0]};
+    wire signed [9:0] input_exponent = normalize ? -10'(leading_zeros) : 10'(in.data[30:23]);
 
     fp_input_type input_type;
     always_comb begin
@@ -133,7 +136,9 @@ module fp_reciprocal #(
         .GUESS_WIDTH(24),
         .MANTISSA_WIDTH(24),
         .GUARD_BITS(1),
-        .OUT_EXTRA_BITS(1)
+        .OUT_EXTRA_BITS(1),
+        // after the first iteration the error is between -5 and 21, for every mantissa
+        .ERROR_WIDTH(8)
     )stage_2 (
         .clock(clock),
         .in(s2),
@@ -163,7 +168,7 @@ module fp_reciprocal #(
     wire signed [9:0] s3_exponent = $signed(s3.user[12:3]) + $signed({9'b0, s3_power_of_two});
 
     // a result below the smallest normal number is a denormal, it is rounded 1 or 2 bits higher
-    wire [1:0] denormal_shift = (s3_exponent > 0) ? 2'd0 : 2'(10'sd1 - s3_exponent);
+    wire [1:0] denormal_shift = (FLUSH_DENORMALS || s3_exponent > 0) ? 2'd0 : 2'(10'sd1 - s3_exponent);
     wire [24:0] candidate = (s3_power_of_two ? 25'h1000000 : s3_estimate) >> denormal_shift;
 
     // only the low bits of the product are needed

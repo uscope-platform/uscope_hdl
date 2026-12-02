@@ -15,16 +15,20 @@
 // limitations under the License.
 `timescale 10 ns / 1 ns
 
-// One Newton-Raphson iteration: result = guess * (2 - mantissa * guess), rounded to nearest.
+// One Newton-Raphson iteration: result = guess * (2 - mantissa * guess), rounded to nearest. It is computed as
+// guess + guess * error, where error = 1 - mantissa * guess is small when the guess is good
 // in.data is the mantissa and the guess, which is in the low bits. out.data is the mantissa and the result, in the low bits.
 // dest, user and tlast go through
-// GUARD_BITS extra bits are kept in (2 - mantissa * guess), which is where the precision is lost
+// GUARD_BITS extra bits are kept in the error, which is where the precision is lost
+// ERROR_WIDTH is the width of the signed error, the default holds any value. A narrower one makes the second multiplier
+// smaller, but an error that does not fit wraps around and the result is wrong
 module newton_raphson_iteration #(
     parameter integer GUESS_WIDTH = 13,
     parameter integer MANTISSA_WIDTH = 24,
     parameter integer GUARD_BITS = 0,
     // bits kept below the mantissa in the result, for a rounding done by whoever uses it
-    parameter integer OUT_EXTRA_BITS = 0
+    parameter integer OUT_EXTRA_BITS = 0,
+    parameter integer ERROR_WIDTH = MANTISSA_WIDTH + GUARD_BITS + 3
 )(
     input wire clock,
     axi_stream.slave in,
@@ -39,19 +43,29 @@ module newton_raphson_iteration #(
     wire [MANTISSA_WIDTH-1:0] mantissa = in.data[GUESS_WIDTH +: MANTISSA_WIDTH];
     wire [GUESS_WIDTH-1:0] guess = in.data[GUESS_WIDTH-1:0];
 
-    localparam [CALC_WIDTH-1:0] TWO = CALC_WIDTH'(2) << (MANTISSA_WIDTH + 1 + GUARD_BITS);
+    localparam [CALC_WIDTH-1:0] ONE = CALC_WIDTH'(1) << (MANTISSA_WIDTH + 1 + GUARD_BITS);
 
     wire [MANTISSA_WIDTH+1+GUARD_BITS:0] truncated_intermediate = (CALC_WIDTH'(mantissa) * guess) >> (GUESS_WIDTH - 2 - GUARD_BITS);
 
-    // the iteration is split in two clocks, the guess and the mantissa follow the product
-    axi_stream #(.DATA_WIDTH(MANTISSA_WIDTH + 2 + GUARD_BITS), .USER_WIDTH(46)) interstage();
+    // only the low bits of the difference are needed
+    wire [ERROR_WIDTH-1:0] error = ERROR_WIDTH'(ONE - CALC_WIDTH'(truncated_intermediate));
+
+    // the iteration is split in two clocks, the guess and the mantissa follow the error
+    axi_stream #(
+        .DATA_WIDTH(ERROR_WIDTH),
+        .USER_WIDTH(in.USER_WIDTH),
+        .DEST_WIDTH(in.DEST_WIDTH)
+    ) interstage();
     reg [GUESS_WIDTH-1:0] interstage_guess;
     reg [MANTISSA_WIDTH-1:0] interstage_mantissa;
 
-    wire [2*CALC_WIDTH-1:0] raw_iteration = (interstage_guess * (TWO - interstage.data)) ;
+    wire signed [ERROR_WIDTH-1:0] interstage_error = interstage.data;
+    wire signed [GUESS_WIDTH+ERROR_WIDTH:0] correction = $signed({1'b0, interstage_guess}) * interstage_error;
+
+    wire [CALC_WIDTH-1:0] raw_iteration = (CALC_WIDTH'(interstage_guess) << (MANTISSA_WIDTH + 1 + GUARD_BITS)) + CALC_WIDTH'(correction);
 
     // round to nearest: add half of the last bit that is dropped
-    wire [2*CALC_WIDTH-1:0] rounded = (raw_iteration + ((2*CALC_WIDTH)'(1) << (GUESS_WIDTH + GUARD_BITS - OUT_EXTRA_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS - OUT_EXTRA_BITS);
+    wire [CALC_WIDTH-1:0] rounded = (raw_iteration + (CALC_WIDTH'(1) << (GUESS_WIDTH + GUARD_BITS - OUT_EXTRA_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS - OUT_EXTRA_BITS);
 
     initial interstage.valid = 0;
     initial out.valid = 0;
@@ -70,7 +84,7 @@ module newton_raphson_iteration #(
             interstage.tlast <= in.tlast;
             out.tlast <= interstage.tlast;
 
-            interstage.data <= truncated_intermediate;
+            interstage.data <= error;
             interstage_guess <= guess;
             interstage_mantissa <= mantissa;
             out.data <= {interstage_mantissa, rounded[RESULT_WIDTH-1:0]};
