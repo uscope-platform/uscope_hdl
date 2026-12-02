@@ -61,8 +61,8 @@ private:
     }
 
     // clock cycles from an input to its result: this is the number of pipeline stages of fp_reciprocal,
-    // s0 components, s1 ROM, s2 first iteration, s3 second iteration
-    static constexpr int latency = 5;
+    // s0 components, s1 ROM, s2 first iteration (2 clocks), s3 second iteration (2 clocks), rounding bit
+    static constexpr int latency = 7;
     static constexpr int reset_cycles = 4;
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;

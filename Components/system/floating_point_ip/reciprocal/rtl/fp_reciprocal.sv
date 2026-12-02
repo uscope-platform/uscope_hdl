@@ -16,16 +16,9 @@
 `timescale 10 ns / 1 ns
 
 module fp_reciprocal #(
-    integer GUARD_BITS = 22,
     // denormal inputs are treated as zero and results below the smallest normal number are flushed to zero,
     // instead of being handled: smaller and faster
-    parameter FLUSH_DENORMALS = 0,
-    // the result is rounded once, in the last stage, from bits the iteration keeps below the mantissa. Off, the iteration
-    // rounds to 24 bits and a denormal result is rounded a second time when it is shifted: smaller, but it can be off by one
-    parameter SINGLE_ROUNDING = 1,
-    // the result is corrected with an exact check of the iteration's estimate, so that it is always correctly rounded.
-    // One more clock of latency and one more multiplier, it needs SINGLE_ROUNDING
-    parameter EXACT_ROUNDING = 1
+    parameter FLUSH_DENORMALS = 0
 )(
     input wire clock,
     input wire reset,
@@ -51,7 +44,6 @@ module fp_reciprocal #(
     // the type of the input, with the user of the input, in user. Every stage forwards dest, user and tlast with the data
     localparam META_WIDTH = 14;
     localparam USER_WIDTH = 32 + META_WIDTH;
-    localparam EXTRA_BITS = SINGLE_ROUNDING ? GUARD_BITS : 0;
 
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
@@ -133,15 +125,15 @@ module fp_reciprocal #(
     //     stage 3: SECOND NR iteration    //
     /////////////////////////////////////////
 
-    // the bits the iteration keeps below the mantissa are as many as it has guard bits, the more there are the fewer
-    // results are within the error of the iteration of a rounding boundary
-    axi_stream #(.DATA_WIDTH(24 + 24 + EXTRA_BITS), .USER_WIDTH(USER_WIDTH)) s3();
+    // The estimate has one bit below the mantissa. It is never below the real reciprocal rounded down to that bit,
+    // and at most one step above it
+    axi_stream #(.DATA_WIDTH(24 + 25), .USER_WIDTH(USER_WIDTH)) s3();
 
     newton_raphson_iteration #(
         .GUESS_WIDTH(24),
         .MANTISSA_WIDTH(24),
-        .GUARD_BITS(GUARD_BITS),
-        .OUT_EXTRA_BITS(EXTRA_BITS)
+        .GUARD_BITS(1),
+        .OUT_EXTRA_BITS(1)
     )stage_2 (
         .clock(clock),
         .in(s2),
@@ -149,55 +141,45 @@ module fp_reciprocal #(
     );
 
     /////////////////////////////////////////
-    //   stage 4: exact correction (opt)   //
+    //        stage 4: rounding bit        //
     /////////////////////////////////////////
 
-    // the data is the mantissa, and above it if the real result is above the mantissa: the iteration is never exact if
-    // nothing says otherwise
-    axi_stream #(.DATA_WIDTH(1 + 24 + EXTRA_BITS), .USER_WIDTH(USER_WIDTH)) result();
+    // The reciprocal of a mantissa that is not a power of two never terminates, so there are no ties: the result is
+    // rounded up when the real value has the bit below the last one of the mantissa set. The estimate, cut at that bit,
+    // is the real value or one above it. The residual 2^(48 - shift) - mantissa * candidate tells which, it is smaller
+    // than 2^24 in magnitude, so bit 24 of the product is its sign: set when the candidate is not above the real value,
+    // and then adding it to the candidate and dropping the last bit rounds correctly in both cases
 
-    wire [23:0] s3_input_mantissa = s3.data[24 + EXTRA_BITS +: 24];
-    wire [23+EXTRA_BITS:0] s3_mantissa = s3.data[23+EXTRA_BITS:0];
+    // the data is the candidate, and above it the bit of the product
+    axi_stream #(.DATA_WIDTH(1 + 25), .USER_WIDTH(USER_WIDTH)) result();
 
-    generate
-        if(EXACT_ROUNDING)begin : exact_rounding
-            assign s3.ready = result.ready;
+    assign s3.ready = result.ready;
 
-            // The residual 1 - mantissa * estimate, with an exact product, is positive when the estimate is below the real
-            // reciprocal. The estimate is moved to the biggest value not above it, and the residual says if the real
-            // reciprocal is above that: the guard and sticky bit of the rounding are exact
-            localparam PRODUCT_WIDTH = 24 + 24 + EXTRA_BITS + 2;
-            localparam [PRODUCT_WIDTH-1:0] ONE = PRODUCT_WIDTH'(1) << (23 + 24 + EXTRA_BITS);
+    wire [23:0] s3_input_mantissa = s3.data[25 +: 24];
+    wire [24:0] s3_estimate = s3.data[24:0];
+    wire s3_power_of_two = s3.user[2:0] == power_of_two;
 
-            wire signed [PRODUCT_WIDTH-1:0] mantissa_signed = $signed(PRODUCT_WIDTH'(s3_input_mantissa));
-            wire signed [PRODUCT_WIDTH-1:0] residual = $signed(ONE) - mantissa_signed * $signed(PRODUCT_WIDTH'(s3_mantissa));
+    // a power of two is exactly 1.0 times a power of two: mantissa 1.0, and the exponent one higher than the one of the mantissas below 1.0
+    wire signed [9:0] s3_exponent = $signed(s3.user[12:3]) + $signed({9'b0, s3_power_of_two});
 
-            initial result.valid = 0;
+    // a result below the smallest normal number is a denormal, it is rounded 1 or 2 bits higher
+    wire [1:0] denormal_shift = (s3_exponent > 0) ? 2'd0 : 2'(10'sd1 - s3_exponent);
+    wire [24:0] candidate = (s3_power_of_two ? 25'h1000000 : s3_estimate) >> denormal_shift;
 
-            always_ff @(posedge clock) begin
-                if(result.ready) begin
-                    result.valid <= s3.valid;
-                    result.dest <= s3.dest;
-                    result.user <= s3.user;
-                    result.tlast <= s3.tlast;
-                    if(residual < 0)begin
-                        result.data <= {(residual + mantissa_signed) != 0, s3_mantissa - 1};
-                    end else if(residual >= mantissa_signed)begin
-                        result.data <= {(residual - mantissa_signed) != 0, s3_mantissa + 1};
-                    end else begin
-                        result.data <= {residual != 0, s3_mantissa};
-                    end
-                end
-            end
-        end else begin : no_correction
-            assign s3.ready = result.ready;
-            assign result.valid = s3.valid;
-            assign result.data = {1'b1, s3_mantissa};
-            assign result.dest = s3.dest;
-            assign result.user = s3.user;
-            assign result.tlast = s3.tlast;
+    // only the low bits of the product are needed
+    wire [24:0] product = 25'(s3_input_mantissa) * candidate;
+
+    initial result.valid = 0;
+
+    always_ff @(posedge clock) begin
+        if(result.ready) begin
+            result.valid <= s3.valid;
+            result.dest <= s3.dest;
+            result.user <= {s3.user[USER_WIDTH-1:13], s3_exponent, s3.user[2:0]};
+            result.tlast <= s3.tlast;
+            result.data <= {product[24], candidate};
         end
-    endgenerate
+    end
 
     assign result.ready = out.ready;
     assign out.valid = result.valid;
@@ -205,30 +187,13 @@ module fp_reciprocal #(
     assign out.user = result.user[USER_WIDTH-1:META_WIDTH];
     assign out.tlast = result.tlast;
 
-    wire [23+EXTRA_BITS:0] result_mantissa = result.data[23+EXTRA_BITS:0];
-    wire result_inexact = result.data[24+EXTRA_BITS];
     wire result_sign = result.user[13];
     wire signed [9:0] result_exponent = result.user[12:3];
     fp_input_type result_in_type;
     assign result_in_type = fp_input_type'(result.user[2:0]);
 
-    // a power of two is exactly 1.0 times a power of two: mantissa 1.0, and the exponent one higher than the one of the mantissas below 1.0
-    wire [23+EXTRA_BITS:0] final_mantissa = result_in_type == power_of_two ? ((24 + EXTRA_BITS)'(24'h800000) << EXTRA_BITS) : result_mantissa;
-    wire signed [9:0] final_exponent = result_in_type == power_of_two ? result_exponent + 10'sd1 : result_exponent;
-
-    // The rounding to nearest even: the extra bits are dropped, and a result below the smallest normal number is
-    // shifted right (1 or 2 bits) to be a denormal. A round up to 1.0 sets bit 24, and one of a denormal to the smallest
-    // normal number carries into the exponent field when the result is packed
-    wire [1:0] denormal_shift = (final_exponent > 0) ? 2'd0 : 2'(1 - final_exponent);
-    localparam DROPPED_WIDTH = $clog2(EXTRA_BITS + 3);
-    wire [DROPPED_WIDTH-1:0] dropped = DROPPED_WIDTH'(EXTRA_BITS) + DROPPED_WIDTH'(denormal_shift);
-    wire [23:0] shifted_mantissa = 24'(final_mantissa >> dropped);
-    wire guard = (dropped != 0) & final_mantissa[dropped - 1];
-    wire [23+EXTRA_BITS:0] sticky_mask = ((24 + EXTRA_BITS)'(1) << (dropped - 1)) - 1;
-    // without the correction the iteration is never exact, a value that looks like a tie is above the real one: it is rounded up
-    wire sticky = (SINGLE_ROUNDING & result_inexact) | ((dropped > 1) & |(final_mantissa & sticky_mask));
-    wire round_up = guard & (sticky | shifted_mantissa[0]);
-    wire [24:0] rounded_mantissa = 25'(shifted_mantissa) + 25'(round_up);
+    // it never rounds up to 2.0, nor a denormal to the smallest normal number
+    wire [23:0] rounded_mantissa = 24'((26'(result.data[24:0]) + 26'(result.data[25])) >> 1);
 
     always_comb begin
         if(result_in_type == nan)begin
@@ -242,15 +207,11 @@ module fp_reciprocal #(
         end else if(result_in_type == n_zero)begin
             out.data = {1'b1,8'hFF, 23'h0};
         end else begin
-            if(final_exponent >= 255)begin
+            if(result_exponent >= 255)begin
                 // only reached by a denormal input
                 out.data = {result_sign, 8'hFF, 23'h0};
-            end else if(final_exponent > 0)begin
-                if(rounded_mantissa[24])begin
-                    out.data = {result_sign, final_exponent[7:0] + 8'd1, 23'h0};
-                end else begin
-                    out.data = {result_sign, final_exponent[7:0], rounded_mantissa[22:0]};
-                end
+            end else if(result_exponent > 0)begin
+                out.data = {result_sign, result_exponent[7:0], rounded_mantissa[22:0]};
             end else begin
                 out.data = {result_sign, FLUSH_DENORMALS ? 31'b0 : 31'(rounded_mantissa)};
             end

@@ -18,8 +18,7 @@
 // One Newton-Raphson iteration: result = guess * (2 - mantissa * guess), rounded to nearest.
 // in.data is the mantissa and the guess, which is in the low bits. out.data is the mantissa and the result, in the low bits.
 // dest, user and tlast go through
-// GUARD_BITS extra bits are kept in (2 - mantissa * guess), which is where the precision is lost: 0 is the cheap path,
-// about 15 makes the result off by one in only a few cases in a million
+// GUARD_BITS extra bits are kept in (2 - mantissa * guess), which is where the precision is lost
 module newton_raphson_iteration #(
     parameter integer GUESS_WIDTH = 13,
     parameter integer MANTISSA_WIDTH = 24,
@@ -44,20 +43,37 @@ module newton_raphson_iteration #(
 
     wire [MANTISSA_WIDTH+1+GUARD_BITS:0] truncated_intermediate = (CALC_WIDTH'(mantissa) * guess) >> (GUESS_WIDTH - 2 - GUARD_BITS);
 
-    wire [2*CALC_WIDTH-1:0] raw_iteration = (guess * (TWO - truncated_intermediate)) ;
+    // the iteration is split in two clocks, the guess and the mantissa follow the product
+    axi_stream #(.DATA_WIDTH(MANTISSA_WIDTH + 2 + GUARD_BITS), .USER_WIDTH(46)) interstage();
+    reg [GUESS_WIDTH-1:0] interstage_guess;
+    reg [MANTISSA_WIDTH-1:0] interstage_mantissa;
+
+    wire [2*CALC_WIDTH-1:0] raw_iteration = (interstage_guess * (TWO - interstage.data)) ;
 
     // round to nearest: add half of the last bit that is dropped
     wire [2*CALC_WIDTH-1:0] rounded = (raw_iteration + ((2*CALC_WIDTH)'(1) << (GUESS_WIDTH + GUARD_BITS - OUT_EXTRA_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS - OUT_EXTRA_BITS);
 
+    initial interstage.valid = 0;
     initial out.valid = 0;
 
     always_ff @(posedge clock) begin
         if(out.ready) begin
-            out.valid <= in.valid;
-            out.data <= {mantissa, rounded[RESULT_WIDTH-1:0]};
-            out.dest <= in.dest;
-            out.user <= in.user;
-            out.tlast <= in.tlast;
+            interstage.valid <= in.valid;
+            out.valid <= interstage.valid;
+
+            interstage.dest <= in.dest;
+            out.dest <= interstage.dest;
+
+            interstage.user <= in.user;
+            out.user <= interstage.user;
+
+            interstage.tlast <= in.tlast;
+            out.tlast <= interstage.tlast;
+
+            interstage.data <= truncated_intermediate;
+            interstage_guess <= guess;
+            interstage_mantissa <= mantissa;
+            out.data <= {interstage_mantissa, rounded[RESULT_WIDTH-1:0]};
         end
     end
 

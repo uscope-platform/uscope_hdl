@@ -65,8 +65,8 @@ private:
         scoreboard.expect({model.reference(value), beat.dest, beat.user, beat.tlast}, value);
     }
 
-    // the latency of fp_reciprocal with EXACT_ROUNDING, one less without
-    static constexpr int latency = 5;
+    // clock cycles from an input to its result
+    static constexpr int latency = 7;
     static constexpr int reset_cycles = 4;
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
