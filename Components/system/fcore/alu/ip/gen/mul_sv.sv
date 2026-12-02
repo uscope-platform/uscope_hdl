@@ -80,7 +80,7 @@ module mul_sv (
   assign M_AXIS_RESULT.TLAST = 0;
   assign M_AXIS_RESULT.TSTRB = 0;
 
-  mul_impl inst (
+  mul inst (
     .aclk(aclk),
     .aresetn(aresetn),
     .s_axis_a_tvalid(S_AXIS_A.TVALID),

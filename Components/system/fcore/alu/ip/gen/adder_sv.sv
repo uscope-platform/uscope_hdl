@@ -85,7 +85,7 @@ module adder_sv (
   assign M_AXIS_RESULT.TSTRB = 0;
   assign S_AXIS_OPERATION.TREADY = 0;
 
-  adder_impl inst (
+  adder inst (
     .aclk(aclk),
     .aresetn(aresetn),
     .s_axis_a_tvalid(S_AXIS_A.TVALID),

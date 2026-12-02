@@ -75,14 +75,12 @@ module rec_sv (
   assign M_AXIS_RESULT.TLAST = 0;
   assign M_AXIS_RESULT.TSTRB = 0;
 
-  rec_impl inst (
+  rec inst (
     .aclk(aclk),
     .aresetn(aresetn),
     .s_axis_a_tvalid(S_AXIS_A.TVALID),
     .s_axis_a_tdata(S_AXIS_A.TDATA),
     .s_axis_a_tuser(S_AXIS_A.TUSER),
-    .s_axis_b_tvalid(1'b0),
-    .s_axis_b_tdata(32'b0),
     .m_axis_result_tvalid(M_AXIS_RESULT.TVALID),
     .m_axis_result_tdata(M_AXIS_RESULT.TDATA),
     .m_axis_result_tuser(M_AXIS_RESULT.TUSER)
