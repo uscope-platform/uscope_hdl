@@ -15,13 +15,20 @@
 // limitations under the License.
 `timescale 10 ns / 1 ns
 
-module fp_add (
+module fp_add #(
+    string FORWARD_USER = "A",
+    string FORWARD_DEST = "A",
+    string FORWARD_TLAST = "A"
+)(
     input wire clock,
     axi_stream.slave in_a,
     axi_stream.slave in_b,
     axi_stream.slave operation,
     axi_stream.master out
 );
+
+    localparam dest_width = FORWARD_DEST == "A" ? in_a.DEST_WIDTH : in_b.DEST_WIDTH;
+    localparam user_width = FORWARD_USER == "A" ? in_a.USER_WIDTH : in_b.USER_WIDTH;
 
     // out.ready enables the whole pipeline, when it is low every register holds its value
     // the three inputs are expected to be valid together
@@ -73,6 +80,10 @@ module fp_add (
     reg s0_special = 0;
     reg [31:0] s0_special_result = 0;
 
+    reg [user_width-1:0] s0_user;
+    reg [dest_width-1:0] s0_dest;
+    reg s0_tlast;
+
     always_ff @(posedge clock) if(out.ready) begin
         stage_0_valid <= inputs_valid;
         s0_special <= (in_a.data[30:23] == 8'hFF) | (in_b.data[30:23] == 8'hFF);
@@ -85,6 +96,24 @@ module fp_add (
             s0_b_sign <= in_b_sign;
             s0_b_exponent <= (in_b.data[30:23] == 0) ? 8'd1 : in_b.data[30:23];
             s0_b_mantissa <= {in_b.data[30:23] != 0, in_b.data[22:0]};
+
+
+            if(FORWARD_USER == "A")
+                s0_user <= in_a.user;
+            else if(FORWARD_USER == "B")
+                s0_user <= in_b.user;
+
+            if(FORWARD_DEST == "A")
+                s0_dest <= in_a.dest;
+            else if(FORWARD_DEST == "B")
+                s0_dest <= in_b.dest;
+
+            if(FORWARD_TLAST == "A")
+                s0_tlast <= in_a.tlast;
+            else if(FORWARD_TLAST == "B")
+                s0_tlast <= in_b.tlast;
+
+
         end
     end
 
@@ -107,6 +136,9 @@ module fp_add (
     reg [7:0] s1_b_exponent = 0;
     reg [23:0] s1_b_mantissa = 0;
 
+    reg [user_width-1:0] s1_user;
+    reg [dest_width-1:0] s1_dest;
+    reg s1_tlast;
 
     always_ff @(posedge clock) if(out.ready) begin
         s1_a_sign <= s0_a_sign;
@@ -130,6 +162,10 @@ module fp_add (
             exponent_difference <= s0_b_exponent - s0_a_exponent;
             flip_operands <= 1;
         end
+
+        s1_user <= s0_user;
+        s1_dest <= s0_dest;
+        s1_tlast <= s0_tlast;
     end
 
     function automatic [4:0] trailing_zeros (
@@ -174,6 +210,10 @@ module fp_add (
 
     reg [23+3+1:0] s2_result_mantissa = 0;
 
+    reg [user_width-1:0] s2_user;
+    reg [dest_width-1:0] s2_dest;
+    reg s2_tlast;
+
     always_ff @(posedge clock) if(out.ready) begin
     
         s2_sign <= flip_operands ? s1_b_sign : s1_a_sign;
@@ -188,6 +228,11 @@ module fp_add (
         end else begin
             s2_result_mantissa <= shifted_mantissa_1 - shifted_mantissa_2;
         end
+
+        s2_user <= s1_user;
+        s2_dest <= s1_dest;
+        s2_tlast <= s1_tlast;
+
     end
 
     /////////////////////////////////////////
@@ -224,6 +269,10 @@ module fp_add (
     reg signed [9:0] s3_exponent = 0;
     reg [23+3:0] s3_mantissa = 0;
 
+    reg [user_width-1:0] s3_user;
+    reg [dest_width-1:0] s3_dest;
+    reg s3_tlast;
+
     always_ff @(posedge clock) if(out.ready) begin
         stage_3_valid <= stage_2_valid;
         s3_special <= s2_special;
@@ -243,6 +292,10 @@ module fp_add (
             s3_mantissa <= s2_result_mantissa << shift;
             s3_exponent <= $signed({2'b0, s2_exponent}) - $signed({5'b0, shift});
         end
+
+        s3_user <= s2_user;
+        s3_dest <= s2_dest;
+        s3_tlast <= s2_tlast;
     end
 
     /////////////////////////////////////////
@@ -274,6 +327,11 @@ module fp_add (
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
             out.data <= {s3_sign, rounded_mantissa[23] ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};
         end
+
+        out.dest <= s3_dest;
+        out.user <= s3_user;
+        out.tlast <= s3_tlast;
+        
     end
 
 endmodule

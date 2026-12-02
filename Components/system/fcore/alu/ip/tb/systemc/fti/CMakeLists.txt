@@ -15,9 +15,7 @@
 
 # Built by the CMakeLists.txt at the root of the repository:
 #   cmake -S <repository> -B build && cmake --build build --target fcore_fti && ./build/fcore_fti [number of vectors]
-# Verilator defines VERILATOR, which makes fcore_fti_ip a model built from the conversion modules
-# (the file names of the itf and fti wrappers are swapped: fcore_itf_ip.sv defines fcore_fti_ip)
-# with FCORE_OWN_FP the wrapper is built on fCore's own fp_fti instead
+# the wrappers are built on the own floating point units of fCore (fcore_own_fp.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../fcore_own_fp.cmake)
 
 sctb_add_test(fcore_fti
@@ -25,7 +23,6 @@ sctb_add_test(fcore_fti
     TOP fcore_fti_ip_shim
     INCLUDES ${CMAKE_CURRENT_LIST_DIR}/..
     RTL
-        ${SCTB_COMPONENTS}/system/floating_point_ip/fp32_to_fp64/rtl/fp_fp32_to_fp64.sv
-        ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_itf_ip.sv
+        ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_fti_ip.sv
         ${FCORE_OWN_FP_RTL}
     VERILATOR_ARGS ${FCORE_OWN_FP_VERILATOR_ARGS})

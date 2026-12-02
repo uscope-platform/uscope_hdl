@@ -15,8 +15,7 @@
 
 # Built by the CMakeLists.txt at the root of the repository:
 #   cmake -S <repository> -B build && cmake --build build --target fcore_multiplier && ./build/fcore_multiplier [number of vectors]
-# Verilator defines VERILATOR, which makes fcore_multiplier_ip a model built from the conversion modules
-# with FCORE_OWN_FP the wrapper is built on fCore's own fp_mul instead
+# the wrappers are built on the own floating point units of fCore (fcore_own_fp.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../fcore_own_fp.cmake)
 
 sctb_add_test(fcore_multiplier
@@ -24,8 +23,6 @@ sctb_add_test(fcore_multiplier
     TOP fcore_multiplier_ip_shim
     INCLUDES ${CMAKE_CURRENT_LIST_DIR}/..
     RTL
-        ${SCTB_COMPONENTS}/system/floating_point_ip/fp32_to_fp64/rtl/fp_fp32_to_fp64.sv
-        ${SCTB_COMPONENTS}/system/floating_point_ip/fp64_to_fp32/rtl/fp_fp64_to_fp32.sv
         ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_multiplier_ip.sv
         ${FCORE_OWN_FP_RTL}
     VERILATOR_ARGS ${FCORE_OWN_FP_VERILATOR_ARGS})

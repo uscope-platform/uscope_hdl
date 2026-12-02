@@ -78,7 +78,7 @@ namespace fp32 {
     }
 
     inline std::vector<std::string> binary_class_names() {
-        return {"zero", "flushed denormal", "normal", "overflow", "infinity operand", "nan"};
+        return {"zero", "denormal result", "normal", "overflow", "infinity operand", "nan"};
     }
 
     /// The kind of result an operation on two operands gave, from the bits of the result before a denormal is flushed

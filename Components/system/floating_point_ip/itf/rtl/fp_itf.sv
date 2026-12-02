@@ -19,7 +19,8 @@
 
 module fp_itf #(
     parameter FIXED_POINT_Q015 = 0,
-    parameter INPUT_WIDTH = 16
+    parameter INPUT_WIDTH = 16,
+    parameter FORWARD_USER = "FALSE"
 ) (
     input wire clock,
     input wire reset,
@@ -39,29 +40,25 @@ module fp_itf #(
     assign out.tlast = tlast_del[PIPELINE_DEPTH-1];
 
 
-    reg [31:0] dest_reg [PIPELINE_DEPTH-1:0];
+    reg [$bits(in.dest)-1:0] dest_reg [PIPELINE_DEPTH-1:0] = '{default:0};
+    reg [$bits(in.user)-1:0] user_reg [PIPELINE_DEPTH-1:0] = '{default:0};
+
 
     assign out.dest = dest_reg[PIPELINE_DEPTH-1];
+    assign out.user = FORWARD_USER == "TRUE"? user_reg[PIPELINE_DEPTH-1] : get_axis_metadata(32, 1, 1);
 
     generate
         always_ff@(posedge clock)begin
-            if(~reset)begin
-                for(integer i = 0; i < PIPELINE_DEPTH; i++) begin
-                    dest_reg[i] <= 0;
-                end
-
-            end else begin
-                dest_reg[0] <= in.dest;
-                for(integer i = 1; i < PIPELINE_DEPTH; i++) begin
-                    dest_reg[i] <= dest_reg[i-1];
-                end
+            dest_reg[0] <= in.dest;
+            user_reg[0] <= in.user;
+            for(integer i = 1; i < PIPELINE_DEPTH; i++) begin
+                dest_reg[i] <= dest_reg[i-1];
+                user_reg[i] <= user_reg[i-1];
             end
-
         end
     endgenerate
 
 
-    assign out.user = get_axis_metadata(32, 1, 1);
     assign in.ready = out.ready;
 
     axi_stream #(.DATA_WIDTH(INPUT_WIDTH+1), .USER_WIDTH(1)) stage_1(); // sign is mapped to user field;

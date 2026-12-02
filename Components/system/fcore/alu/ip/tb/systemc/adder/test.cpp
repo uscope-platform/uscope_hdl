@@ -25,7 +25,7 @@
 #include "sctb/testbench.hpp"
 #include "fp32.hpp"
 
-/// What the adder does: the float sum of the two operands, with a denormal result flushed to zero. A subtraction is
+/// What the adder does: the float sum of the two operands, with the denormal results of IEEE. A subtraction is
 /// the addition of the second operand with its sign flipped, so the model only has additions: "added" is the second
 /// operand as it is added
 class fcore_adder_model {
@@ -40,7 +40,7 @@ public:
         }
     }
 
-    uint32_t reference(uint32_t a, uint32_t added) const {return fp32::flush_denormal(raw_sum(a, added));}
+    uint32_t reference(uint32_t a, uint32_t added) const {return raw_sum(a, added);}
 
     /// Empty when the result is the expected one, otherwise what is wrong with it. The tag is the operands
     std::string compare(const sctb::axis_beat<> &expected, const sctb::axis_beat<> &actual, uint64_t tag) const {
@@ -65,7 +65,7 @@ public:
     static std::vector<std::string> get_operation_names() {return {"add", "subtract"};}
 
 private:
-    // the sum before a denormal is flushed
+    // the sum, denormal results included
     static uint32_t raw_sum(uint32_t a, uint32_t added) {return fp32::to_bits(fp32::to_float(a) + fp32::to_float(added));}
 };
 
@@ -101,7 +101,7 @@ public:
 
             operations.hit(subtract ? 1 : 0);
             result_classes.hit(model.classify(operand_a, added));
-            scoreboard.expect({model.reference(operand_a, added), 0, n + user_offset, false}, fcore_adder_model::get_tag(operand_a, added));
+            scoreboard.expect({model.reference(operand_a, added), n, n + user_offset, (n & 1) != 0}, fcore_adder_model::get_tag(operand_a, added));
         }
         progress.finish();
         sctb::check_throughput(n_vectors, sc_time_stamp() - start, clk);
@@ -121,7 +121,7 @@ private:
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
 
-    const fcore_adder_model model;
+    const fcore_adder_model model{};
     // the three streams going in, driven, and the one coming out, answered
     sctb::axis_source<> operand_a{*this, "a", 32};
     sctb::axis_source<> operand_b{*this, "b", 32};

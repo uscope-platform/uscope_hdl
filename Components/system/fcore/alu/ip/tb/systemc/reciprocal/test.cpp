@@ -25,12 +25,12 @@
 #include "sctb/testbench.hpp"
 #include "fp32.hpp"
 
-/// What the reciprocal does: 1 divided by the operand as a float, with a denormal result flushed to zero
+/// What the reciprocal does: 1 divided by the operand as a float, with the denormal results of IEEE
 class fcore_reciprocal_model {
 public:
     uint32_t generate(std::mt19937_64 &rng) const {return fp32::generate(rng);}
 
-    uint32_t reference(uint32_t operand) const {return fp32::flush_denormal(raw_reciprocal(operand));}
+    uint32_t reference(uint32_t operand) const {return raw_reciprocal(operand);}
 
     /// Empty when the result is the expected one, otherwise what is wrong with it. The tag is the operand
     std::string compare(const sctb::axis_beat<> &expected, const sctb::axis_beat<> &actual, uint64_t tag) const {
@@ -46,7 +46,7 @@ public:
         return {};
     }
 
-    static std::vector<std::string> get_class_names() {return {"zero", "flushed denormal", "normal", "infinity", "nan"};}
+    static std::vector<std::string> get_class_names() {return {"zero", "denormal result", "normal", "infinity", "nan"};}
 
     /// Which kind of result the operand gives
     size_t classify(uint32_t operand) const {
@@ -59,7 +59,7 @@ public:
     }
 
 private:
-    // the reciprocal before a denormal is flushed
+    // the reciprocal, denormal results included
     static uint32_t raw_reciprocal(uint32_t operand) {return fp32::to_bits(1.0f / fp32::to_float(operand));}
 };
 
@@ -88,7 +88,7 @@ public:
             clk.wait_cycles(1);
 
             result_classes.hit(model.classify(operand));
-            scoreboard.expect({model.reference(operand), 0, n + user_offset, false}, operand);
+            scoreboard.expect({model.reference(operand), n, n + user_offset, (n & 1) != 0}, operand);
         }
         progress.finish();
         sctb::check_throughput(n_vectors, sc_time_stamp() - start, clk);
@@ -106,7 +106,7 @@ private:
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
 
-    const fcore_reciprocal_model model;
+    const fcore_reciprocal_model model{};
     // the stream going in, driven, and the one coming out, answered
     sctb::axis_source<> operand_a{*this, "a", 32};
     sctb::axis_sink<> result{*this, "result", 32};

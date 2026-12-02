@@ -156,9 +156,9 @@ module fp_reciprocal #(
     // and then adding it to the candidate and dropping the last bit rounds correctly in both cases
 
     // the data is the candidate, and above it the bit of the product
-    axi_stream #(.DATA_WIDTH(1 + 25), .USER_WIDTH(USER_WIDTH)) result();
+    axi_stream #(.DATA_WIDTH(1 + 25), .USER_WIDTH(USER_WIDTH)) s4();
 
-    assign s3.ready = result.ready;
+    assign s3.ready = s4.ready;
 
     wire [23:0] s3_input_mantissa = s3.data[25 +: 24];
     wire [24:0] s3_estimate = s3.data[24:0];
@@ -174,31 +174,31 @@ module fp_reciprocal #(
     // only the low bits of the product are needed
     wire [24:0] product = 25'(s3_input_mantissa) * candidate;
 
-    initial result.valid = 0;
+    initial s4.valid = 0;
 
     always_ff @(posedge clock) begin
-        if(result.ready) begin
-            result.valid <= s3.valid;
-            result.dest <= s3.dest;
-            result.user <= {s3.user[USER_WIDTH-1:13], s3_exponent, s3.user[2:0]};
-            result.tlast <= s3.tlast;
-            result.data <= {product[24], candidate};
+        if(s4.ready) begin
+            s4.valid <= s3.valid;
+            s4.dest <= s3.dest;
+            s4.user <= {s3.user[USER_WIDTH-1:13], s3_exponent, s3.user[2:0]};
+            s4.tlast <= s3.tlast;
+            s4.data <= {product[24], candidate};
         end
     end
 
-    assign result.ready = out.ready;
-    assign out.valid = result.valid;
-    assign out.dest = result.dest;
-    assign out.user = result.user[USER_WIDTH-1:META_WIDTH];
-    assign out.tlast = result.tlast;
+    assign s4.ready = out.ready;
+    assign out.valid = s4.valid;
+    assign out.dest = s4.dest;
+    assign out.user = s4.user[USER_WIDTH-1:META_WIDTH];
+    assign out.tlast = s4.tlast;
 
-    wire result_sign = result.user[13];
-    wire signed [9:0] result_exponent = result.user[12:3];
+    wire result_sign = s4.user[13];
+    wire signed [9:0] result_exponent = s4.user[12:3];
     fp_input_type result_in_type;
-    assign result_in_type = fp_input_type'(result.user[2:0]);
+    assign result_in_type = fp_input_type'(s4.user[2:0]);
 
     // it never rounds up to 2.0, nor a denormal to the smallest normal number
-    wire [23:0] rounded_mantissa = 24'((26'(result.data[24:0]) + 26'(result.data[25])) >> 1);
+    wire [23:0] rounded_mantissa = 24'((26'(s4.data[24:0]) + 26'(s4.data[25])) >> 1);
 
     always_comb begin
         if(result_in_type == nan)begin

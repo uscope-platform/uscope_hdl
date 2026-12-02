@@ -35,12 +35,19 @@ reg mantissa_is_zero = 0;
 reg stage_1_valid = 0;
 reg stage_1_sign = 0;
 
+reg [$bits(in.user)-1:0] s1_user;
+reg [$bits(in.dest)-1:0] s1_dest;
+reg s1_tlast;
+
 ////////////////////////////////////////////////////////
 //           STAGE 1: EXTRACT FP COMPONENTS           //
 ////////////////////////////////////////////////////////
 
 always_ff @(posedge clock)begin
     stage_1_valid <= in.valid;
+    s1_user <= in.user;
+    s1_dest <= in.dest;
+    s1_tlast <= in.tlast;
     if(in.valid)begin
         mantissa <= {1, in.data[22:0]};
         exponent <=  $signed({1'b0, in.data[30:23]})-9'sd127;
@@ -66,7 +73,16 @@ reg [out.DATA_WIDTH-1:0] raw_shifted_data;
 reg signed [7:0] lsb_index;
 
 
+reg [$bits(in.user)-1:0] s2_user;
+reg [$bits(in.dest)-1:0] s2_dest;
+reg s2_tlast;
+
 always_ff @(posedge clock)begin
+
+    s2_user <= s1_user;
+    s2_dest <= s1_dest;
+    s2_tlast <= s1_tlast;
+
     stage_2_valid <= stage_1_valid;
     stage_2_mantissa <= mantissa;
     stage_2_sign <= sign;
@@ -112,6 +128,9 @@ end
 always_ff @(posedge clock)begin
     out.data <= stage_2_sign ? -(raw_shifted_data+round_up) : raw_shifted_data+round_up;
     out.valid <= stage_2_valid;
+    out.tlast <= s2_tlast;
+    out.user <= s2_user;
+    out.dest <= s2_dest;
 end
 
 endmodule
