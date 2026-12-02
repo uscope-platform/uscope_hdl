@@ -15,17 +15,19 @@
 `timescale 10 ns / 1 ns
 
 
+// The first guess of the reciprocal of a mantissa in [1, 2), from a table addressed by its top bits.
+// in.data is the mantissa, out.data is the mantissa and the guess, which is in the low bits. dest, user and tlast go through
 module reciprocal_rom #(
     parameter integer MANTISSA_WIDTH = 24,
     parameter integer N_BITS = 10,
     parameter integer OUTPUT_WIDTH = N_BITS + 3
 )(
     input wire clock,
-    input wire enable,
-    input reg [MANTISSA_WIDTH-1:0] in,
-    output reg [OUTPUT_WIDTH-1:0] out
+    axi_stream.slave in,
+    axi_stream.master out
 );
 
+    assign in.ready = out.ready;
 
     typedef logic [OUTPUT_WIDTH-2:0] rom_t [2**N_BITS];
 
@@ -48,11 +50,17 @@ module reciprocal_rom #(
 
     localparam rom_t ROM = gen_rom();
 
-    wire [N_BITS-1:0] rom_address = in[MANTISSA_WIDTH-2 -:N_BITS];
+    wire [N_BITS-1:0] rom_address = in.data[MANTISSA_WIDTH-2 -:N_BITS];
+
+    initial out.valid = 0;
 
     always_ff @(posedge clock) begin
-        if(enable) begin
-            out <= {1'b1, ROM[rom_address]};
+        if(out.ready) begin
+            out.valid <= in.valid;
+            out.data <= {in.data[MANTISSA_WIDTH-1:0], 1'b1, ROM[rom_address]};
+            out.dest <= in.dest;
+            out.user <= in.user;
+            out.tlast <= in.tlast;
         end
     end
 

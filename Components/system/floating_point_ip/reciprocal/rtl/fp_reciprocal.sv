@@ -47,15 +47,17 @@ module fp_reciprocal #(
         n_zero
     }fp_input_type;
 
+    // The streams between the stages carry the mantissa and what the stage computes in data, and the sign, the exponent and
+    // the type of the input, with the user of the input, in user. Every stage forwards dest, user and tlast with the data
+    localparam META_WIDTH = 14;
+    localparam USER_WIDTH = 32 + META_WIDTH;
+    localparam EXTRA_BITS = SINGLE_ROUNDING ? GUARD_BITS : 0;
+
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
     /////////////////////////////////////////
 
-    reg s0_sign = 0;
-    reg signed [9:0] s0_exponent = 0;
-    reg [23:0] s0_mantissa = 0;
-
-    reg s0_valid = 0;
+    axi_stream #(.DATA_WIDTH(24), .USER_WIDTH(USER_WIDTH)) s0();
 
     // A denormal input is normalized: the mantissa is shifted left until its leading one is the hidden bit, the exponent
     // goes down by the same amount (it is 0 or negative, it is the one of a denormal with the bias of a normal number)
@@ -71,35 +73,34 @@ module fp_reciprocal #(
 
     wire [23:0] input_mantissa = input_is_denormal ? {1'b0, in.data[22:0]} << (leading_zeros + 1) : {1'b1, in.data[22:0]};
     wire signed [9:0] input_exponent = input_is_denormal ? -10'(leading_zeros) : 10'(in.data[30:23]);
-    fp_input_type s0_in_type = p_zero;
+
+    fp_input_type input_type;
+    always_comb begin
+        if(in.data[30:23] == 8'hFF)begin
+            if(in.data[22:0] != 0) begin
+                input_type = nan;
+            end else begin
+                input_type = in.data[31] ? n_infinity : p_infinity;
+            end
+        end else if(in.data[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
+            input_type = in.data[31] ? n_zero : p_zero;
+        end else begin
+            input_type = (input_mantissa[22:0] == 0) ? power_of_two : regular;
+        end
+    end
+
+    initial s0.valid = 0;
 
     always_ff @(posedge clock) begin
         if(out.ready) begin
-            s0_valid <= in.valid;
+            s0.valid <= in.valid;
             if(in.valid)begin
-                s0_sign <= in.data[31];
-                s0_exponent <= input_exponent;
-                s0_mantissa <= input_mantissa;
-                if(in.data[30:23] == 8'hFF)begin
-                    if(in.data[22:0] != 0) begin
-                        s0_in_type <= nan;
-                    end else begin
-                        if(in.data[31])  begin
-                            s0_in_type <= n_infinity;
-                        end else begin
-                            s0_in_type <= p_infinity;
-                        end
-                    end  
-                end else if(in.data[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
-                        if(in.data[31])  begin
-                            s0_in_type <= n_zero;
-                        end else begin
-                            s0_in_type <= p_zero;
-                        end
-                end else begin
-                    s0_in_type <= (input_mantissa[22:0] == 0) ? power_of_two : regular;
-                end
-                end
+                s0.data <= input_mantissa;
+                // the exponent of the result of a mantissa below 1.0, the one of a mantissa of 1.0 is one higher
+                s0.user <= {in.user, in.data[31], 10'sd253 - input_exponent, 3'(input_type)};
+                s0.dest <= in.dest;
+                s0.tlast <= in.tlast;
+            end
         end
     end
 
@@ -108,67 +109,33 @@ module fp_reciprocal #(
     //  stage 1: LUT based initial guess   //
     /////////////////////////////////////////
 
-    reg [12:0] initial_guess;
+    axi_stream #(.DATA_WIDTH(24 + 13), .USER_WIDTH(USER_WIDTH)) s1();
 
     reciprocal_rom initial_values_rom (
         .clock(clock),
-        .enable(out.ready),
-        .in(s0_mantissa),
-        .out(initial_guess)
+        .in(s0),
+        .out(s1)
     );
 
-    reg [23:0] s1_mantissa = 0;
-    reg signed [9:0] s1_exponent = 0;
-    reg s1_valid, s1_sign;
-    fp_input_type s1_in_type;
-
-    always_ff @(posedge clock) begin
-        if(out.ready) begin
-            s1_valid <= s0_valid;
-            s1_sign <= s0_sign;
-            s1_in_type <= s0_in_type;
-            s1_mantissa <= s0_mantissa;
-            s1_exponent <= 10'sd253 - s0_exponent;
-        end
-    end
     /////////////////////////////////////////
     //     stage 2: First NR iteration     //
     /////////////////////////////////////////
 
-    reg [23:0] s2_intermediate;
+    axi_stream #(.DATA_WIDTH(24 + 24), .USER_WIDTH(USER_WIDTH)) s2();
 
     newton_raphson_iteration stage_1 (
         .clock(clock),
-        .enable(out.ready),
-        .in(s1_mantissa),
-        .guess(initial_guess),
-        .out(s2_intermediate)
+        .in(s1),
+        .out(s2)
     );
 
-    reg [23:0] s2_mantissa;
-    reg signed [9:0] s2_exponent = 0;
-    reg s2_valid, s2_sign;
-    fp_input_type s2_in_type;
-
-    always_ff @(posedge clock) begin
-        if(out.ready) begin
-            s2_valid <= s1_valid;
-            s2_sign <= s1_sign;
-            s2_in_type <= s1_in_type;
-            s2_mantissa <= s1_mantissa;
-            s2_exponent <= s1_exponent;
-        end
-    end
-
-
     /////////////////////////////////////////
-    //     stage 2: SECOND NR iteration    //
+    //     stage 3: SECOND NR iteration    //
     /////////////////////////////////////////
 
     // the bits the iteration keeps below the mantissa are as many as it has guard bits, the more there are the fewer
     // results are within the error of the iteration of a rounding boundary
-    localparam EXTRA_BITS = SINGLE_ROUNDING ? GUARD_BITS : 0;
-    reg [23+EXTRA_BITS:0] s3_mantissa;
+    axi_stream #(.DATA_WIDTH(24 + 24 + EXTRA_BITS), .USER_WIDTH(USER_WIDTH)) s3();
 
     newton_raphson_iteration #(
         .GUESS_WIDTH(24),
@@ -177,40 +144,25 @@ module fp_reciprocal #(
         .OUT_EXTRA_BITS(EXTRA_BITS)
     )stage_2 (
         .clock(clock),
-        .enable(out.ready),
-        .in(s2_mantissa),
-        .guess(s2_intermediate),
-        .out(s3_mantissa)
+        .in(s2),
+        .out(s3)
     );
-
-    reg s3_valid, s3_sign;
-    reg signed [9:0] s3_exponent = 0;
-    fp_input_type s3_in_type;
-    reg [23:0] s3_input_mantissa;
-
-    always_ff @(posedge clock) begin
-        if(out.ready) begin
-            s3_valid <= s2_valid;
-            s3_sign <= s2_sign;
-            s3_in_type <= s2_in_type;
-            s3_exponent <= s2_exponent;
-            s3_input_mantissa <= s2_mantissa;
-        end
-    end
 
     /////////////////////////////////////////
     //   stage 4: exact correction (opt)   //
     /////////////////////////////////////////
 
-    logic result_valid, result_sign;
-    logic signed [9:0] result_exponent;
-    fp_input_type result_in_type;
-    logic [23+EXTRA_BITS:0] result_mantissa;
-    // the real result is above the mantissa, the iteration is never exact if nothing says otherwise
-    logic result_inexact;
+    // the data is the mantissa, and above it if the real result is above the mantissa: the iteration is never exact if
+    // nothing says otherwise
+    axi_stream #(.DATA_WIDTH(1 + 24 + EXTRA_BITS), .USER_WIDTH(USER_WIDTH)) result();
+
+    wire [23:0] s3_input_mantissa = s3.data[24 + EXTRA_BITS +: 24];
+    wire [23+EXTRA_BITS:0] s3_mantissa = s3.data[23+EXTRA_BITS:0];
 
     generate
         if(EXACT_ROUNDING)begin : exact_rounding
+            assign s3.ready = result.ready;
+
             // The residual 1 - mantissa * estimate, with an exact product, is positive when the estimate is below the real
             // reciprocal. The estimate is moved to the biggest value not above it, and the residual says if the real
             // reciprocal is above that: the guard and sticky bit of the rounding are exact
@@ -220,40 +172,45 @@ module fp_reciprocal #(
             wire signed [PRODUCT_WIDTH-1:0] mantissa_signed = $signed(PRODUCT_WIDTH'(s3_input_mantissa));
             wire signed [PRODUCT_WIDTH-1:0] residual = $signed(ONE) - mantissa_signed * $signed(PRODUCT_WIDTH'(s3_mantissa));
 
+            initial result.valid = 0;
+
             always_ff @(posedge clock) begin
-                if(out.ready) begin
+                if(result.ready) begin
+                    result.valid <= s3.valid;
+                    result.dest <= s3.dest;
+                    result.user <= s3.user;
+                    result.tlast <= s3.tlast;
                     if(residual < 0)begin
-                        result_mantissa <= s3_mantissa - 1;
-                        result_inexact <= (residual + mantissa_signed) != 0;
+                        result.data <= {(residual + mantissa_signed) != 0, s3_mantissa - 1};
                     end else if(residual >= mantissa_signed)begin
-                        result_mantissa <= s3_mantissa + 1;
-                        result_inexact <= (residual - mantissa_signed) != 0;
+                        result.data <= {(residual - mantissa_signed) != 0, s3_mantissa + 1};
                     end else begin
-                        result_mantissa <= s3_mantissa;
-                        result_inexact <= residual != 0;
+                        result.data <= {residual != 0, s3_mantissa};
                     end
                 end
             end
-
-            always_ff @(posedge clock) begin
-                if(out.ready) begin
-                    result_valid <= s3_valid;
-                    result_sign <= s3_sign;
-                    result_in_type <= s3_in_type;
-                    result_exponent <= s3_exponent;
-                end
-            end
         end else begin : no_correction
-            assign result_valid = s3_valid;
-            assign result_sign = s3_sign;
-            assign result_in_type = s3_in_type;
-            assign result_exponent = s3_exponent;
-            assign result_mantissa = s3_mantissa;
-            assign result_inexact = 1'b1;
+            assign s3.ready = result.ready;
+            assign result.valid = s3.valid;
+            assign result.data = {1'b1, s3_mantissa};
+            assign result.dest = s3.dest;
+            assign result.user = s3.user;
+            assign result.tlast = s3.tlast;
         end
     endgenerate
 
-    assign out.valid = result_valid;
+    assign result.ready = out.ready;
+    assign out.valid = result.valid;
+    assign out.dest = result.dest;
+    assign out.user = result.user[USER_WIDTH-1:META_WIDTH];
+    assign out.tlast = result.tlast;
+
+    wire [23+EXTRA_BITS:0] result_mantissa = result.data[23+EXTRA_BITS:0];
+    wire result_inexact = result.data[24+EXTRA_BITS];
+    wire result_sign = result.user[13];
+    wire signed [9:0] result_exponent = result.user[12:3];
+    fp_input_type result_in_type;
+    assign result_in_type = fp_input_type'(result.user[2:0]);
 
     // a power of two is exactly 1.0 times a power of two: mantissa 1.0, and the exponent one higher than the one of the mantissas below 1.0
     wire [23+EXTRA_BITS:0] final_mantissa = result_in_type == power_of_two ? ((24 + EXTRA_BITS)'(24'h800000) << EXTRA_BITS) : result_mantissa;
@@ -299,10 +256,6 @@ module fp_reciprocal #(
             end
         end
     end
-
-    assign out.dest = 0;
-    assign out.user = 0;
-    assign out.tlast = 0;
 
 
 endmodule

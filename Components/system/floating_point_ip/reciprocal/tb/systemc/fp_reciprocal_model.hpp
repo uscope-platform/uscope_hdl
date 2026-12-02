@@ -14,7 +14,6 @@
 //  limitations under the License.
 
 // Self checking testbench for fp_reciprocal, the reference is the single precision division 1/x of the C++ compiler:
-// round to nearest even, denormal results included. A NaN only has to be a NaN, its payload is not checked.
 
 #ifndef FP_RECIPROCAL_MODEL_HPP
 #define FP_RECIPROCAL_MODEL_HPP
@@ -120,6 +119,11 @@ public:
         if(is_nan(expected.data) ? !is_nan(actual.data) : actual.data != expected.data){
             return sctb::format("wrong result: in = %s, out = %s, expected = %s", sctb::hex(input, 8).c_str(),
                                 sctb::hex(actual.data, 8).c_str(), sctb::hex(expected.data, 8).c_str());
+        }
+        if(!actual.same_sideband(expected)){
+            return sctb::format("metadata not carried through: in = %s, dest/user/tlast = %u/%u/%d, expected %u/%u/%d",
+                                sctb::hex(input, 8).c_str(), actual.dest, actual.user, actual.tlast,
+                                expected.dest, expected.user, expected.tlast);
         }
         return {};
     }
