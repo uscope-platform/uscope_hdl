@@ -15,9 +15,13 @@
 // limitations under the License.
 `timescale 10 ns / 1 ns
 
+// One Newton-Raphson iteration: out = guess * (2 - in * guess), rounded to nearest.
+// GUARD_BITS extra bits are kept in (2 - in * guess), which is where the precision is lost: 0 is the cheap path,
+// about 15 makes the result off by one in only a few cases in a million
 module newton_raphson_iteration #(
     parameter integer GUESS_WIDTH = 13,
-    parameter integer MANTISSA_WIDTH = 24 
+    parameter integer MANTISSA_WIDTH = 24,
+    parameter integer GUARD_BITS = 0
 )(
     input wire clock,
     input wire enable,
@@ -26,17 +30,18 @@ module newton_raphson_iteration #(
     output reg [MANTISSA_WIDTH-1:0] out
 );
 
-    localparam CALC_WIDTH = GUESS_WIDTH + MANTISSA_WIDTH + 3;
+    localparam CALC_WIDTH = GUESS_WIDTH + MANTISSA_WIDTH + GUARD_BITS + 3;
 
-    localparam [CALC_WIDTH-1:0] TWO = CALC_WIDTH'(2) << (MANTISSA_WIDTH + 1);
-    
-    wire [MANTISSA_WIDTH+1:0] truncated_intermediate = (CALC_WIDTH'(in) * guess) >> (GUESS_WIDTH - 2);
-    
+    localparam [CALC_WIDTH-1:0] TWO = CALC_WIDTH'(2) << (MANTISSA_WIDTH + 1 + GUARD_BITS);
+
+    wire [MANTISSA_WIDTH+1+GUARD_BITS:0] truncated_intermediate = (CALC_WIDTH'(in) * guess) >> (GUESS_WIDTH - 2 - GUARD_BITS);
+
     wire [2*CALC_WIDTH-1:0] raw_iteration = (guess * (TWO - truncated_intermediate)) ;
-    
+
     always_ff @(posedge clock) begin
         if(enable) begin
-            out <= raw_iteration >> (GUESS_WIDTH + 1);
+            // round to nearest: add half of the last bit that is dropped
+            out <= (raw_iteration + ((2*CALC_WIDTH)'(1) << (GUESS_WIDTH + GUARD_BITS))) >> (GUESS_WIDTH + 1 + GUARD_BITS);
         end
     end
 

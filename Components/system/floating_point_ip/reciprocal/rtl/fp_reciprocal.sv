@@ -15,7 +15,9 @@
 // limitations under the License.
 `timescale 10 ns / 1 ns
 
-module fp_reciprocal (
+module fp_reciprocal #(
+    integer GUARD_BITS = 15
+)(
     input wire clock,
     input wire reset,
     axi_stream.slave in,
@@ -141,7 +143,8 @@ module fp_reciprocal (
 
     newton_raphson_iteration #(
         .GUESS_WIDTH(24),
-        .MANTISSA_WIDTH(24)
+        .MANTISSA_WIDTH(24),
+        .GUARD_BITS(GUARD_BITS)
     )stage_2 (
         .clock(clock),
         .enable(out.ready),
