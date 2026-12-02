@@ -52,7 +52,12 @@ module fp_reciprocal_shim (
     assign out_tlast = out.tlast;
     assign out.ready = out_ready;
 
-    fp_reciprocal dut (
+    fp_reciprocal #(
+        .GUARD_BITS(22),
+        .FLUSH_DENORMALS(0),
+        .SINGLE_ROUNDING(1),
+        .EXACT_ROUNDING(0)
+    )dut (
         .clock(clock),
         .reset(reset),
         .in(in),

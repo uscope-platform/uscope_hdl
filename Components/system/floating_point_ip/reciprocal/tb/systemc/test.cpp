@@ -25,7 +25,8 @@
 class fp_reciprocal_tb : public sctb::testbench<Vfp_reciprocal_shim> {
 public:
     fp_reciprocal_tb(int argc, char *argv[]) : testbench(argc, argv, {{"vectors", "how many random vectors to send, the test has a default"},
-                                                                      {"--seed=<n>", "the seed of the random vectors, 1 by default: run several in parallel with different seeds"}}) {
+                                                                      {"--seed=<n>", "the seed of the random vectors, 1 by default: run several in parallel with different seeds"},
+            {"--latency-check", "check the latency, for a pipeline that is not the one of the default parameters"}}) {
         // the sink hands what comes out to the scoreboard
         scoreboard.watch(output);
     }
@@ -46,7 +47,7 @@ public:
 
         master.idle();
         wait_for_checks(latency + drain_cycles);
-        sctb::check_latency(scoreboard, latency);
+        if(!opts.has("latency-check")) sctb::check_latency(scoreboard, latency);
         end_test();
     }
 

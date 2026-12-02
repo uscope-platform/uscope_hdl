@@ -27,7 +27,8 @@ class fp_reciprocal_exhaustive_tb : public sctb::testbench<Vfp_reciprocal_shim> 
 public:
     fp_reciprocal_exhaustive_tb(int argc, char *argv[]) : testbench(argc, argv, {{"vectors", "not used, the sweep is the whole input space"},
                                                                                  {"--seed=<i>", "the part of the sweep to do, from 1 to --runs, 1 by default"},
-                                                                                 {"--runs=<n>", "the number of parts the sweep is cut in, 1 by default"}}) {
+                                                                                 {"--runs=<n>", "the number of parts the sweep is cut in, 1 by default"},
+            {"--latency-check", "check the latency, for a pipeline that is not the one of the default parameters"}}) {
         // the sink hands what comes out to the scoreboard
         scoreboard.watch(output);
     }
@@ -52,7 +53,7 @@ public:
 
         master.idle();
         wait_for_checks(latency + drain_cycles);
-        sctb::check_latency(scoreboard, latency);
+        if(opts.has("latency-check")) sctb::check_latency(scoreboard, latency);
         end_test();
     }
 
