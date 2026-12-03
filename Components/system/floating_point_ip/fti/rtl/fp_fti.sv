@@ -126,8 +126,9 @@ end
 
 
 
+// rounding and negation share one carry chain: -(x + r) = ~x + (1 - r)
 always_ff @(posedge clock)begin
-    out.data <= stage_2_sign ? -(raw_shifted_data+round_up) : raw_shifted_data+round_up;
+    out.data <= (raw_shifted_data ^ {out.DATA_WIDTH{stage_2_sign}}) + (stage_2_sign ^ round_up);
     out.valid <= stage_2_valid;
     out.tlast <= s2_tlast;
     out.user <= s2_user;
