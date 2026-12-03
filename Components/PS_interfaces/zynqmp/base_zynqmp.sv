@@ -23,7 +23,8 @@ module base_zynqmp #(
     axi_lite.master axi_out,
     AXI.master fcore_axi,
     AXI.slave scope,
-    input wire dma_done
+    input wire dma_done,
+    input wire rpu_interrupt
   );
 
 
@@ -98,7 +99,8 @@ module base_zynqmp #(
                 .scope_data_wready(scope.WREADY),
                 .scope_data_wstrb(scope.WSTRB),
                 .scope_data_wvalid(scope.WVALID),
-                .dma_done(dma_done)
+                .dma_done(dma_done),
+                .rpu_fiq(rpu_interrupt)
             );
         end else begin
 
@@ -171,7 +173,8 @@ module base_zynqmp #(
             .scope_data_wlast(scope.WLAST),
             .scope_data_wstrb(scope.WSTRB),
             .scope_data_wvalid(scope.WVALID),
-            .dma_done(dma_done)
+            .dma_done(dma_done),
+            .rpu_fiq(rpu_interrupt)
         );
         end
 
