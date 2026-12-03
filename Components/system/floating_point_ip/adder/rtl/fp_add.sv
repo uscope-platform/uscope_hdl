@@ -239,21 +239,19 @@ module fp_add #(
     //     stage 3: normalize result       //
     /////////////////////////////////////////
 
-    function automatic [4:0] msb_index (
-        input [23+3+1:0] value
+    // distance of the leading one from bit 26, where the hidden bit is expected. Bit 27, the carry out of the add, is
+    // handled on its own. 26 - i is a constant in every iteration, so this is not followed by a subtraction
+    function automatic [4:0] leading_one_distance (
+        input [26:0] value
     );
-        msb_index = 0;
-        for(integer i = 0; i < 28; i = i + 1)begin
-            if(value[i]) msb_index = i;
+        leading_one_distance = 26;
+        for(integer i = 0; i < 27; i = i + 1)begin
+            if(value[i]) leading_one_distance = 26 - i;
         end
     endfunction
 
-    // the hidden bit is expected at bit 26, a carry out of the add puts it at bit 27
-    wire [4:0] result_msb;
-    assign result_msb = msb_index(s2_result_mantissa);
-
     wire [4:0] left_shift;
-    assign left_shift = 26 - result_msb;
+    assign left_shift = leading_one_distance(s2_result_mantissa[26:0]);
 
     // the exponent can not go below 1, a result that would need more is left denormal (hidden bit at 0)
     wire [7:0] max_left_shift;
@@ -283,7 +281,7 @@ module fp_add #(
         end else begin
             s3_sign <= s2_sign;
         end
-        if(result_msb == 27)begin
+        if(s2_result_mantissa[27])begin
             // carry out: shift right by one, the bit that falls off goes in the sticky bit
             s3_mantissa <= {s2_result_mantissa[27:2], s2_result_mantissa[1] | s2_result_mantissa[0]};
             s3_exponent <= $signed({2'b0, s2_exponent}) + 10'sd1;

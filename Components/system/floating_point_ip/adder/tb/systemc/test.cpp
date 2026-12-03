@@ -70,7 +70,7 @@ private:
     static constexpr int reset_cycles = 4;
     static constexpr int drain_cycles = 16;
 
-    const fp_add_model model;
+    const fp_add_model model{};
     // the streams going in, driven, and the one coming out, answered
     sctb::axis_source<> input_a{*this, "in_a", 32};
     sctb::axis_source<> input_b{*this, "in_b", 32};

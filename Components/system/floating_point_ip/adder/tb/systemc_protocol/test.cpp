@@ -131,7 +131,7 @@ private:
         held_data = out_bus.data.read();
     }
 
-    const fp_add_model model;
+    const fp_add_model model{};
     sctb::axis_source<> input_a{*this, "in_a", 32};
     sctb::axis_source<> input_b{*this, "in_b", 32};
     sctb::axis_source<> input_operation{*this, "operation", 1};
