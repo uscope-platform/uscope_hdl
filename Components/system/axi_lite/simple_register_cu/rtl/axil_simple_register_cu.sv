@@ -74,7 +74,7 @@ endgenerate
 // Flat views of the register banks. In a packed type the first field sits in
 // the MSBs, so register i is chunk (N-1-i) of the flat vector.
 logic [NR*REGISTERS_WIDTH-1:0] read_flat;
-logic [NW*REGISTERS_WIDTH-1:0] write_flat;   // register state
+logic [NW*REGISTERS_WIDTH-1:0] write_flat = {>>{INITIAL_OUTPUT_VALUES}};   // register state
 
 // Bit-stream (not plain) assignment so READ_TYPE / WRITE_TYPE can be packed or
 // unpacked. {>>{x}} walks x in declaration order, first member/element first.
@@ -100,7 +100,7 @@ end
 // HANDLE READ DATA CHANNEL 
 
 logic read_ready;
-logic [31:0] read_data;
+logic [31:0] read_data = 0;
 logic [31:0] read_address;
 logic read_address_valid;
 
@@ -209,28 +209,20 @@ assign register_write_address = (write_address & ADDRESS_MASK) >> 2;
 
 
 always @ (posedge clock) begin
-    if (~reset) begin
-        read_data <= 0;
-    end else begin
-        if(read_address_valid) begin
-            if (register_read_address < NR)
-                read_data <= read_flat[(NR-1-register_read_address)*REGISTERS_WIDTH +: REGISTERS_WIDTH];
-            else
-                read_data <= 0;
-        end
+    if(read_address_valid) begin
+        if (register_read_address < NR)
+            read_data <= read_flat[(NR-1-register_read_address)*REGISTERS_WIDTH +: REGISTERS_WIDTH];
+        else
+            read_data <= 0;
     end
 end
 
 
 
 always_ff @(posedge clock) begin
-    if (~reset) begin
-        write_flat <= {>>{INITIAL_OUTPUT_VALUES}};
-    end else begin
-        if(write_valid & write_ready) begin
-            if (register_write_address < NW)
-                write_flat[(NW-1-register_write_address)*REGISTERS_WIDTH +: REGISTERS_WIDTH] <= write_data;
-        end
+    if(write_valid & write_ready) begin
+        if (register_write_address < NW)
+            write_flat[(NW-1-register_write_address)*REGISTERS_WIDTH +: REGISTERS_WIDTH] <= write_data;
     end
 end
 

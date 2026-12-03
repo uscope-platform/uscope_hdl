@@ -41,48 +41,66 @@ module fCore_compare_unit #(
     endgenerate
 
 
-    always@(posedge clock) begin
+    // The unit takes two clocks: the operands come late, straight from the register file and its multiplexer, so they
+    // are registered, and compared in the next one. The toolchain has to know this latency
+    reg stage_1_valid = 0;
+    reg [31:0] s1_operand_a;
+    reg [31:0] s1_operand_b;
+    reg [31:0] s1_operand_c;
+    reg [31:0] s1_operation;
+    reg [31:0] s1_user;
+
+    always_ff @(posedge clock) begin
+        stage_1_valid <= operand_a.valid && enable;
+        s1_operand_a <= operand_a.data;
+        s1_operand_b <= operand_b.data;
+        s1_operand_c <= operand_c.data;
+        s1_operation <= operation.data;
+        s1_user <= operand_a.user;
+    end
+
+    always_ff @(posedge clock) begin
         result.valid <= 0;
         result.user <= 0;
         result.data <= 0;
-        if(operand_a.valid && enable)begin
-            case(operation.data)
+        if(stage_1_valid)begin
+            case(s1_operation)
                 'b000001:begin // Conditional select
-                    if(operand_a.data)
-                        result.data <= operand_b.data;
+                    if(s1_operand_a)
+                        result.data <= s1_operand_b;
                     else
-                        result.data <= operand_c.data;
+                        result.data <= s1_operand_c;
                 end
                 'b100100:begin // GREATER THAN
-                    if($signed(operand_a.data) > $signed(operand_b.data)) begin 
+                    if($signed(s1_operand_a) > $signed(s1_operand_b)) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
                     end
                 end
                 'b011100:begin // LESS THAN OR EQUAL
-                    if($signed(operand_a.data) <= $signed(operand_b.data)) begin
+                    if($signed(s1_operand_a) <= $signed(s1_operand_b)) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
                     end
                 end
                 'b010100:begin // EQUAL
-                  if(operand_a.data == operand_b.data) begin
+                    if(s1_operand_a == s1_operand_b) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
                     end
                 end
                 'b101100:begin // NOT EQUAL
-                    if(operand_a.data != operand_b.data) begin
+                    if(s1_operand_a != s1_operand_b) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
                     end
                 end
             endcase
-            result.user <= operand_a.user;
+            result.user <= s1_user;
             result.valid <= 1;
         end
     end
