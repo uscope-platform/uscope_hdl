@@ -26,12 +26,12 @@ module fp_fti #(
 
 assign in.ready = 1;
 
-reg signed [7:0] exponent = 0;
+// 9 bits, the exponent of infinities and NaNs is 128
+reg signed [8:0] exponent = 0;
 reg [23:0] mantissa = 0;
 reg subnormal = 0;
 reg sign = 0;
 
-reg mantissa_is_zero = 0;
 reg stage_1_valid = 0;
 reg stage_1_sign = 0;
 
@@ -52,8 +52,8 @@ always_ff @(posedge clock)begin
         mantissa <= {1, in.data[22:0]};
         exponent <=  $signed({1'b0, in.data[30:23]})-9'sd127;
         subnormal <= in.data[30:23] == 0;
-        sign <= in.data[31];
-        mantissa_is_zero <= (in.data[22:0] == 0);
+        // a NaN gives the smallest integer, like a value out of the range on the negative side
+        sign <= in.data[31] | (in.data[30:23] == 8'hFF && in.data[22:0] != 0);
     end
 end
 
@@ -67,7 +67,8 @@ reg stage_2_sign = 0;
 reg [23:0] stage_2_mantissa = 0;
 
 wire overflow;
-assign overflow = (exponent > 31) || (exponent == 31 && (sign || ~mantissa_is_zero));
+// -2^31 is the only value of this size that fits, and saturating gives it too
+assign overflow = exponent >= 31;
 
 reg [out.DATA_WIDTH-1:0] raw_shifted_data;
 reg signed [7:0] lsb_index;
