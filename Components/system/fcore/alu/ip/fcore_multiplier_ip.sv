@@ -15,7 +15,8 @@
 `timescale 10ns / 1ns
 
 module fcore_multiplier_ip #(
-    string FP_IMPLEMENTATION = "IP"
+    string FP_IMPLEMENTATION = "IP",
+    parameter integer FLUSH_DENORMALS = 1
 ) (
     input wire clock,
     input wire reset,
@@ -43,7 +44,9 @@ module fcore_multiplier_ip #(
 
 
     if(FP_IMPLEMENTATION == "RTL")begin
-        fp_mul multiplier (
+        fp_mul #(
+            .FLUSH_DENORMALS(FLUSH_DENORMALS)
+        ) multiplier (
             .clock(clock),
             .in_a(enabled_operand_a),
             .in_b(enabled_operand_b),

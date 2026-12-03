@@ -16,6 +16,7 @@
 // Self checking testbench for the model of the floating point multiplier IP that fcore_multiplier_ip becomes under Verilator,
 // the reference is the C++ compiler. The two input streams are driven in the same cycle.
 
+#include <cmath>
 #include <cstring>
 #include <random>
 #include <string>
@@ -25,7 +26,7 @@
 #include "sctb/testbench.hpp"
 #include "fp32.hpp"
 
-/// What the multiplier does: the float product of the two operands, with the denormal results of IEEE
+/// What the multiplier does: the float product of the two operands, with denormal operands and results flushed to zero
 class fcore_multiplier_model {
 public:
     void generate(std::mt19937_64 &rng, uint32_t &a, uint32_t &b) const {
@@ -33,7 +34,16 @@ public:
         b = fp32::generate(rng);
     }
 
-    uint32_t reference(uint32_t a, uint32_t b) const {return raw_product(a, b);}
+    uint32_t reference(uint32_t a, uint32_t b) const {
+        const float x = fp32::to_float(fp32::flush_denormal(a));
+        const float y = fp32::to_float(fp32::flush_denormal(b));
+        const uint32_t product = fp32::to_bits(x * y);
+        if(fp32::is_nan(product)) return product;
+        // a result is flushed when it is still below the smallest normal number once rounded to 24 bits with no limit
+        // on the exponent: the product of two floats is exact in a double, the scale keeps the rounding away from the denormals
+        const auto scaled = static_cast<float>(static_cast<double>(x) * static_cast<double>(y) * 0x1p100);
+        return std::fabs(scaled) < 0x1p-26f ? product & fp32::sign_mask : product;
+    }
 
     /// Empty when the result is the expected one, otherwise what is wrong with it. The tag is the operands
     std::string compare(const sctb::axis_beat<> &expected, const sctb::axis_beat<> &actual, uint64_t tag) const {

@@ -15,7 +15,9 @@
 
 `timescale 10 ns / 1 ns
 
-module fp_mul_shim (
+module fp_mul_shim #(
+    parameter FLUSH_DENORMALS = 1
+) (
     input wire clock,
     input wire reset,
     input wire in_a_valid,
@@ -63,7 +65,9 @@ module fp_mul_shim (
     assign out_tlast = out.tlast;
     assign out.ready = out_ready;
 
-    fp_mul dut (
+    fp_mul #(
+        .FLUSH_DENORMALS(FLUSH_DENORMALS)
+    ) dut (
         .clock(clock),
         .in_a(in_a),
         .in_b(in_b),

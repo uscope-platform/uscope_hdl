@@ -16,7 +16,8 @@
 
 module fcore_reciprocal_ip #(
     string FP_IMPLEMENTATION = "IP",
-    parameter EXACT_ROUNDING = 1
+    parameter EXACT_ROUNDING = 1,
+    parameter FLUSH_DENORMALS = 0
 ) (
     input wire clock,
     input wire reset,
@@ -36,7 +37,7 @@ module fcore_reciprocal_ip #(
 
     if(FP_IMPLEMENTATION == "RTL")begin
         fp_reciprocal #(
-            .FLUSH_DENORMALS(0),
+            .FLUSH_DENORMALS(FLUSH_DENORMALS),
             .EXACT_ROUNDING(EXACT_ROUNDING)
         ) reciprocal (
             .clock(clock),

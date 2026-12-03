@@ -153,7 +153,8 @@ module fCore_FP_ALU #(
         );
 
         fcore_multiplier_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION),
+                .FLUSH_DENORMALS(1)
         ) multiplier (
             .clock(clock),
             .reset(reset),
@@ -167,7 +168,8 @@ module fCore_FP_ALU #(
     generate 
         if(RECIPROCAL_PRESENT==1)begin
             fcore_reciprocal_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION),
+                .FLUSH_DENORMALS(1)
             ) reciprocal (
                 .clock(clock),
                 .reset(reset),

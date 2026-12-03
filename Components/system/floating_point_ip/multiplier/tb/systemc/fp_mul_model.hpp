@@ -21,6 +21,7 @@
 #define FP_MUL_MODEL_HPP
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -150,14 +151,26 @@ public:
         return list;
     }
 
-    // round to nearest even, denormals included
+    // what fp_mul does with FLUSH_DENORMALS, set by the build of the test of that configuration
+#ifdef FP_MUL_KEEP_DENORMALS
+    static constexpr bool flush_denormals = false;
+#else
+    static constexpr bool flush_denormals = true;
+#endif
+
+    // round to nearest even, denormals included. When they are flushed, a denormal operand is a zero, and so is a result
+    // that is still below the smallest normal number when it is rounded to 24 bits with no limit on the exponent
     uint64_t reference(const operands &input) const {
-        float a, b;
-        std::memcpy(&a, &input.a, sizeof(a));
-        std::memcpy(&b, &input.b, sizeof(b));
+        const float a = to_float(flush_denormals ? flushed(input.a) : input.a);
+        const float b = to_float(flush_denormals ? flushed(input.b) : input.b);
         const float product = a * b;
         uint32_t result;
         std::memcpy(&result, &product, sizeof(result));
+        if(flush_denormals && !is_nan(result)){
+            // the product of two floats is exact in a double, the scale keeps the rounding away from the denormals
+            const auto scaled = static_cast<float>(static_cast<double>(a) * static_cast<double>(b) * 0x1p100);
+            if(std::fabs(scaled) < 0x1p-26f) return result & sign_mask;
+        }
         return result;
     }
 
@@ -194,6 +207,15 @@ private:
     static constexpr uint32_t mantissa_mask = 0x007FFFFF;
     // the biggest exponent of a normal number
     static constexpr int max_exponent = 254;
+
+    static float to_float(uint32_t bits) {
+        float value;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
+
+    // a denormal is a zero with its sign
+    static uint32_t flushed(uint32_t bits) {return (bits & exponent_mask) == 0 ? bits & sign_mask : bits;}
 
     static bool is_nan(uint64_t bits) {
         return (bits & exponent_mask) == exponent_mask && (bits & mantissa_mask) != 0;

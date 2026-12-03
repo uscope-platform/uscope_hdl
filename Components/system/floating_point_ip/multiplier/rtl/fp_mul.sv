@@ -18,7 +18,10 @@
 module fp_mul #(
     string FORWARD_USER = "A",
     string FORWARD_DEST = "A",
-    string FORWARD_TLAST = "A"
+    string FORWARD_TLAST = "A",
+    // denormal inputs are treated as zero and results below the smallest normal number are flushed to a zero with their
+    // sign, instead of being handled: the normalization is a shift of at most one bit
+    parameter integer FLUSH_DENORMALS = 1
 )  (
     input wire clock,
     axi_stream.slave in_a,
@@ -43,10 +46,10 @@ module fp_mul #(
     wire a_is_nan, a_is_infinity, a_is_zero, b_is_nan, b_is_infinity, b_is_zero;
     assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
     assign a_is_infinity = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] == 0);
-    assign a_is_zero = (in_a.data[30:0] == 0);
+    assign a_is_zero = FLUSH_DENORMALS ? (in_a.data[30:23] == 0) : (in_a.data[30:0] == 0);
     assign b_is_nan = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] != 0);
     assign b_is_infinity = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] == 0);
-    assign b_is_zero = (in_b.data[30:0] == 0);
+    assign b_is_zero = FLUSH_DENORMALS ? (in_b.data[30:23] == 0) : (in_b.data[30:0] == 0);
 
     // an infinity times zero is a NaN
     wire infinity_times_zero;
@@ -154,7 +157,18 @@ module fp_mul #(
     //         stage 2: mul mantisse       //
     /////////////////////////////////////////
 
+    function automatic [4:0] trailing_zeros (
+        input [23:0] value
+    );
+        trailing_zeros = 24;
+        for(integer i = 23; i >= 0; i = i - 1)begin
+            if(value[i]) trailing_zeros = 5'(i);
+        end
+    endfunction
+
     reg [47:0] s2_mantissa_result = 0;
+    // the trailing zeros of the product are the ones of the two mantissas, counted while they are multiplied
+    reg [5:0] s2_trailing_zeros = 0;
     reg stage_2_valid = 0;
     reg s2_special = 0;
     reg [31:0] s2_special_result = 0;
@@ -173,6 +187,7 @@ module fp_mul #(
         s2_exponent <= exponent_sum;
         s2_sign <= s1_sign;
         s2_mantissa_result <= s1_a_mantissa * s1_b_mantissa;
+        s2_trailing_zeros <= 6'(trailing_zeros(s1_a_mantissa)) + 6'(trailing_zeros(s1_b_mantissa));
 
         s2_user <= s1_user;
         s2_dest <= s1_dest;
@@ -193,46 +208,49 @@ module fp_mul #(
         end
     endfunction
 
-    function automatic [5:0] trailing_zeros (
-        input [47:0] value
-    );
-        trailing_zeros = 48;
-        for(integer i = 47; i >= 0; i = i - 1)begin
-            if(value[i]) trailing_zeros = i;
-        end
-    endfunction
-
-    // the hidden bit is moved to bit 46: a product of two normal numbers has it at 46 or at 47,
-    // a denormal operand leaves it lower and it needs to be shifted left
-    wire [5:0] product_msb;
-    assign product_msb = msb_index(s2_mantissa_result);
-
-    wire signed [9:0] left_shift;
-    assign left_shift = 10'sd46 - $signed({4'b0, product_msb});
-
-    // the exponent can not go below 1, a result that would need more is left denormal (hidden bit lower than 46)
-    // when the exponent is already below 1 this is negative, the product is shifted right to make a denormal
-    wire signed [9:0] max_left_shift;
-    assign max_left_shift = s2_exponent - 10'sd1;
-
+    // the hidden bit of the shifted mantissa is bit 46, and the exponent goes down by the shift
     wire signed [9:0] shift;
-    assign shift = (left_shift > max_left_shift) ? max_left_shift : left_shift;
+    wire [46:0] shifted_mantissa;
+    // set when bits that are not zero fall off the right
+    wire shifted_sticky;
 
-    wire [9:0] right_shift;
-    assign right_shift = -shift;
+    generate
+        if(FLUSH_DENORMALS)begin : flushed
+            // both operands are normal numbers: the top bit of the product is bit 46 or bit 47
+            wire product_above_two = s2_mantissa_result[47];
+            assign shift = product_above_two ? -10'sd1 : 10'sd0;
+            assign shifted_mantissa = product_above_two ? s2_mantissa_result[47:1] : s2_mantissa_result[46:0];
+            assign shifted_sticky = product_above_two & s2_mantissa_result[0];
+        end else begin : gradual_underflow
+            // the hidden bit is moved to bit 46: a product of two normal numbers has it at 46 or at 47,
+            // a denormal operand leaves it lower and it needs to be shifted left
+            wire [5:0] product_msb;
+            assign product_msb = msb_index(s2_mantissa_result);
 
-    reg [46:0] shifted_mantissa;
-    reg shifted_sticky;
-    always_comb begin
-        if(shift < 0)begin
-            // the bits that fall off the right go in the sticky bit
-            shifted_mantissa = s2_mantissa_result >> right_shift;
-            shifted_sticky = right_shift > trailing_zeros(s2_mantissa_result);
-        end else begin
-            shifted_mantissa = s2_mantissa_result << shift;
-            shifted_sticky = 0;
+            wire signed [9:0] left_shift;
+            assign left_shift = 10'sd46 - $signed({4'b0, product_msb});
+
+            // the exponent can not go below 1, a result that would need more is left denormal (hidden bit lower than 46)
+            // when the exponent is already below 1 this is negative, the product is shifted right to make a denormal
+            wire signed [9:0] max_left_shift;
+            assign max_left_shift = s2_exponent - 10'sd1;
+
+            assign shift = (left_shift > max_left_shift) ? max_left_shift : left_shift;
+
+            wire [9:0] right_shift;
+            assign right_shift = -shift;
+
+            assign shifted_mantissa = shift < 0 ? 47'(s2_mantissa_result >> right_shift) : 47'(s2_mantissa_result << shift);
+
+            // The bits that fall off the right go in the sticky bit. It does not wait for the shift above, which needs the
+            // position of the top bit: the product is shifted right by what a denormal result needs when the exponent is below 1,
+            // and otherwise only by one, when its bit 47 is set
+            wire denormal_result = s2_exponent < 10'sd1;
+            wire signed [9:0] denormal_shift = 10'sd1 - s2_exponent;
+            assign shifted_sticky = denormal_result ? denormal_shift > $signed({4'b0, s2_trailing_zeros})
+                                                    : s2_mantissa_result[47] & s2_mantissa_result[0];
         end
-    end
+    endgenerate
 
     reg s3_sign = 0;
     reg stage_3_valid = 0;
@@ -289,6 +307,8 @@ module fp_mul #(
         end else if(rounded_exponent >= 10'sd255)begin
             // overflow, round to nearest gives infinity
             out.data <= {s3_sign, 8'hFF, 23'b0};
+        end else if(FLUSH_DENORMALS && rounded_exponent <= 10'sd0)begin
+            out.data <= {s3_sign, 31'b0};
         end else begin
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
             out.data <= {s3_sign, (rounded_mantissa[23] | carry) ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};

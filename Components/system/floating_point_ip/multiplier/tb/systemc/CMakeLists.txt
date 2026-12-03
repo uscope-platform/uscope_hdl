@@ -19,3 +19,11 @@ sctb_add_test(fp_mul
     SOURCES test.cpp
     TOP fp_mul_shim
     RTL ${SCTB_COMPONENTS}/system/floating_point_ip/multiplier/rtl/fp_mul.sv)
+
+# the same with the denormals handled instead of flushed to zero
+sctb_add_test(fp_mul_denormals
+    SOURCES test.cpp
+    TOP fp_mul_shim
+    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/multiplier/rtl/fp_mul.sv
+    VERILATOR_ARGS -GFLUSH_DENORMALS=0)
+target_compile_definitions(fp_mul_denormals PRIVATE FP_MUL_KEEP_DENORMALS)
