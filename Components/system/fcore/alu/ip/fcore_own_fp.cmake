@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # fCore is built on its own floating point units instead of the Xilinx IP: fp_itf, fp_fti, fp_add, fp_mul and fp_reciprocal.
-# FCORE_OWN_FP is defined for the wrappers in this folder, Vivado needs the same define to build them with these units
+# The shims of the testbenches select them with FP_IMPLEMENTATION("RTL")
 set(FCORE_OWN_FP_RTL
     ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/itf_rounding_engine.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/fp_itf.sv
@@ -25,4 +25,4 @@ set(FCORE_OWN_FP_RTL
     ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/reciprocal_rom.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/newton_raphson_iteration.sv)
-set(FCORE_OWN_FP_VERILATOR_ARGS -DFCORE_OWN_FP -I${SCTB_COMPONENTS}/Common)
+set(FCORE_OWN_FP_VERILATOR_ARGS -I${SCTB_COMPONENTS}/Common)

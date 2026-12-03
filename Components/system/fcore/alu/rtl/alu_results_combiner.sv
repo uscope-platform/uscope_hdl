@@ -34,6 +34,20 @@ module alu_results_combiner #(
     axi_stream.slave csel_result,
     axi_stream.master result
 );
+    // the ALU is never held back: the units that stop their pipeline when ready is low need it high
+    assign add_result.ready = 1'b1;
+    assign mul_result.ready = 1'b1;
+    assign rec_result.ready = 1'b1;
+    assign fti_result.ready = 1'b1;
+    assign itf_result.ready = 1'b1;
+    assign sat_result.ready = 1'b1;
+    assign logic_result.ready = 1'b1;
+    assign comparison_result.ready = 1'b1;
+    assign load_result.ready = 1'b1;
+    assign bitmanip_result.ready = 1'b1;
+    assign abs_result.ready = 1'b1;
+    assign csel_result.ready = 1'b1;
+
     generate
         if(REGISTERED) begin
             always_ff@(posedge clock) begin
@@ -104,74 +118,40 @@ module alu_results_combiner #(
             end
 
         end else begin
-            always_comb begin
-                if(add_result.valid) begin
-                    result.valid <= add_result.valid;
-                    result.user <= 0;
-                    result.data <= add_result.data;
-                    result.dest <= add_result.user;
-                end else if (mul_result.valid) begin
-                    result.valid <= mul_result.valid;
-                    result.user <= 0;
-                    result.data <= mul_result.data;
-                    result.dest <= mul_result.user;
-                end else if (rec_result.valid) begin
-                    result.valid <= rec_result.valid;
-                    result.user <= 0;
-                    result.data <= rec_result.data;
-                    result.dest <= rec_result.user;
-                end else if (fti_result.valid) begin
-                    result.valid <= fti_result.valid;
-                    result.user <= 0;
-                    result.data <= fti_result.data;
-                    result.dest <= fti_result.user;
-                end else if (itf_result.valid) begin
-                    result.valid <= itf_result.valid;
-                    result.user <= 0;
-                    result.data <= itf_result.data;
-                    result.dest <= itf_result.user;
-                end else if (sat_result.valid) begin
-                    result.valid <= sat_result.valid;
-                    result.user <= 0;
-                    result.data <= sat_result.data;
-                    result.dest <= sat_result.user;
-                end else if (logic_result.valid) begin
-                    result.valid <= logic_result.valid;
-                    result.user <= 0;
-                    result.data <= logic_result.data;
-                    result.dest <= logic_result.user;
-                end else if (comparison_result.valid) begin
-                    result.valid <= comparison_result.valid;
-                    result.user <= 0;
-                    result.data <= comparison_result.data;
-                    result.dest <= comparison_result.user;
-                end else if (load_result.valid) begin
-                    result.valid <= load_result.valid;
-                    result.user <= 0;
-                    result.data <= load_result.data;
-                    result.dest <= load_result.dest;
-                end else if (bitmanip_result.valid) begin
-                    result.valid <= bitmanip_result.valid;
-                    result.user <= 0;
-                    result.data <= bitmanip_result.data;
-                    result.dest <= bitmanip_result.user;
-                end else if (abs_result.valid) begin
-                    result.valid <= abs_result.valid;
-                    result.user <= 0;
-                    result.data <= abs_result.data;
-                    result.dest <= abs_result.user;
-                end else if (csel_result.valid) begin
-                    result.valid <= csel_result.valid;
-                    result.user <= 0;
-                    result.data <= csel_result.data;
-                    result.dest <= csel_result.user;
-                end else begin
-                    result.valid <= 0;
-                    result.user <= 0;
-                    result.data <= 0;
-                    result.dest <= 0;
-                end
-            end
+            // The compiler never completes two operations in the same cycle, so at most one of the results is valid and
+            // there is no priority to resolve: the result is the OR of the valid ones, which is much shallower than a chain of ifs
+            assign result.valid = add_result.valid | mul_result.valid | rec_result.valid | fti_result.valid | itf_result.valid |
+                                  sat_result.valid | logic_result.valid | comparison_result.valid | load_result.valid |
+                                  bitmanip_result.valid | abs_result.valid | csel_result.valid;
+
+            assign result.user = 0;
+
+            assign result.data = ({32{add_result.valid}} & add_result.data) |
+                                 ({32{mul_result.valid}} & mul_result.data) |
+                                 ({32{rec_result.valid}} & rec_result.data) |
+                                 ({32{fti_result.valid}} & fti_result.data) |
+                                 ({32{itf_result.valid}} & itf_result.data) |
+                                 ({32{sat_result.valid}} & sat_result.data) |
+                                 ({32{logic_result.valid}} & logic_result.data) |
+                                 ({32{comparison_result.valid}} & comparison_result.data) |
+                                 ({32{load_result.valid}} & load_result.data) |
+                                 ({32{bitmanip_result.valid}} & bitmanip_result.data) |
+                                 ({32{abs_result.valid}} & abs_result.data) |
+                                 ({32{csel_result.valid}} & csel_result.data);
+
+            // the register the result goes to is the user of the operation, the load has it in its dest
+            assign result.dest = ({32{add_result.valid}} & add_result.user) |
+                                 ({32{mul_result.valid}} & mul_result.user) |
+                                 ({32{rec_result.valid}} & rec_result.user) |
+                                 ({32{fti_result.valid}} & fti_result.user) |
+                                 ({32{itf_result.valid}} & itf_result.user) |
+                                 ({32{sat_result.valid}} & sat_result.user) |
+                                 ({32{logic_result.valid}} & logic_result.user) |
+                                 ({32{comparison_result.valid}} & comparison_result.user) |
+                                 ({32{load_result.valid}} & load_result.dest) |
+                                 ({32{bitmanip_result.valid}} & bitmanip_result.user) |
+                                 ({32{abs_result.valid}} & abs_result.user) |
+                                 ({32{csel_result.valid}} & csel_result.user);
         end
     endgenerate
 

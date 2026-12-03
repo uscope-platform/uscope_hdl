@@ -14,7 +14,9 @@
 // limitations under the License.
 `timescale 10ns / 1ns
 
-module fcore_itf_ip (
+module fcore_itf_ip #(
+    string FP_IMPLEMENTATION = "IP"
+)(
     input wire clock,
     input wire reset,
     input wire enable,
@@ -29,45 +31,45 @@ module fcore_itf_ip (
     assign enabled_operand_a.dest = operand_a.dest;
     assign enabled_operand_a.user = operand_a.user;
     assign enabled_operand_a.tlast = operand_a.tlast;
-    assign operand_a.ready = enabled_operand_a.ready & enable;
 
 
-`ifdef FCORE_OWN_FP
+    if(FP_IMPLEMENTATION == "RTL")begin
 
-    fp_itf #(
-        .INPUT_WIDTH(32),
-        .FORWARD_USER("TRUE")
-    ) converter (
-        .clock(clock),
-        .reset(reset),
-        .in(enabled_operand_a),
-        .out(result)
-    );
+        fp_itf #(
+            .INPUT_WIDTH(32),
+            .FORWARD_USER("TRUE")
+        ) converter (
+            .clock(clock),
+            .reset(reset),
+            .in(enabled_operand_a),
+            .out(result)
+        );
 
-`else
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) a();
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) res();
-
-
-
-    amd_axi_stream_converter_slave  a_translator(
-        .in(enabled_operand_a),
-        .out(a)
-    );
+    end else begin
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) a();
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) res();
 
 
-    amd_axi_stream_converter_master  res_translator(
-        .in(res),
-        .out(result)
-    );
+
+        amd_axi_stream_converter_slave  a_translator(
+            .in(enabled_operand_a),
+            .out(a)
+        );
 
 
-    itf_sv itf_ip (
-        .aclk(clock),
-        .aresetn(reset),
-        .S_AXIS_A(a),
-        .M_AXIS_RESULT(res)
-    );
-`endif
+        amd_axi_stream_converter_master  res_translator(
+            .in(res),
+            .out(result)
+        );
+
+
+        itf_sv itf_ip (
+            .aclk(clock),
+            .aresetn(reset),
+            .S_AXIS_A(a),
+            .M_AXIS_RESULT(res)
+        );
+    end
+    
 
 endmodule

@@ -18,7 +18,10 @@
 module fp_reciprocal #(
     // denormal inputs are treated as zero and results below the smallest normal number are flushed to zero,
     // instead of being handled: smaller and faster
-    parameter FLUSH_DENORMALS = 0
+    parameter FLUSH_DENORMALS = 0,
+    // the result is correctly rounded. Without it there is no correction multiplier, and a result can be one unit in
+    // the last place below the correctly rounded one. The latency is the same
+    parameter EXACT_ROUNDING = 1
 )(
     input wire clock,
     input wire reset,
@@ -128,35 +131,42 @@ module fp_reciprocal #(
     //     stage 3: SECOND NR iteration    //
     /////////////////////////////////////////
 
+    // Only the top bits of the first result are used as the guess: the iteration corrects what is cut, and with 17 bits
+    // each of its multiplications fits in one DSP
+    localparam GUESS_WIDTH = 17;
+
+    axi_stream #(.DATA_WIDTH(24 + GUESS_WIDTH), .USER_WIDTH(USER_WIDTH)) s2_cut();
+
+    assign s2.ready = s2_cut.ready;
+    assign s2_cut.valid = s2.valid;
+    assign s2_cut.data = {s2.data[24 +: 24], s2.data[23 -: GUESS_WIDTH]};
+    assign s2_cut.dest = s2.dest;
+    assign s2_cut.user = s2.user;
+    assign s2_cut.tlast = s2.tlast;
+
     // The estimate has one bit below the mantissa. It is never below the real reciprocal rounded down to that bit,
     // and at most one step above it
     axi_stream #(.DATA_WIDTH(24 + 25), .USER_WIDTH(USER_WIDTH)) s3();
 
     newton_raphson_iteration #(
-        .GUESS_WIDTH(24),
+        .GUESS_WIDTH(GUESS_WIDTH),
         .MANTISSA_WIDTH(24),
         .GUARD_BITS(1),
         .OUT_EXTRA_BITS(1),
-        // after the first iteration the error is between -5 and 21, for every mantissa
-        .ERROR_WIDTH(8)
+        // with the cut guess the error is between -5 and 1024, for every mantissa
+        .ERROR_WIDTH(12)
     )stage_2 (
         .clock(clock),
-        .in(s2),
+        .in(s2_cut),
         .out(s3)
     );
 
     /////////////////////////////////////////
-    //        stage 4: rounding bit        //
+    //         stage 4: candidate          //
     /////////////////////////////////////////
 
-    // The reciprocal of a mantissa that is not a power of two never terminates, so there are no ties: the result is
-    // rounded up when the real value has the bit below the last one of the mantissa set. The estimate, cut at that bit,
-    // is the real value or one above it. The residual 2^(48 - shift) - mantissa * candidate tells which, it is smaller
-    // than 2^24 in magnitude, so bit 24 of the product is its sign: set when the candidate is not above the real value,
-    // and then adding it to the candidate and dropping the last bit rounds correctly in both cases
-
-    // the data is the candidate, and above it the bit of the product
-    axi_stream #(.DATA_WIDTH(1 + 25), .USER_WIDTH(USER_WIDTH)) s4();
+    // the data is the candidate, and above it the mantissa of the input
+    axi_stream #(.DATA_WIDTH(24 + 25), .USER_WIDTH(USER_WIDTH)) s4();
 
     assign s3.ready = s4.ready;
 
@@ -171,9 +181,6 @@ module fp_reciprocal #(
     wire [1:0] denormal_shift = (FLUSH_DENORMALS || s3_exponent > 0) ? 2'd0 : 2'(10'sd1 - s3_exponent);
     wire [24:0] candidate = (s3_power_of_two ? 25'h1000000 : s3_estimate) >> denormal_shift;
 
-    // only the low bits of the product are needed
-    wire [24:0] product = 25'(s3_input_mantissa) * candidate;
-
     initial s4.valid = 0;
 
     always_ff @(posedge clock) begin
@@ -182,23 +189,66 @@ module fp_reciprocal #(
             s4.dest <= s3.dest;
             s4.user <= {s3.user[USER_WIDTH-1:13], s3_exponent, s3.user[2:0]};
             s4.tlast <= s3.tlast;
-            s4.data <= {product[24], candidate};
+            s4.data <= {s3_input_mantissa, candidate};
         end
     end
 
-    assign s4.ready = out.ready;
-    assign out.valid = s4.valid;
-    assign out.dest = s4.dest;
-    assign out.user = s4.user[USER_WIDTH-1:META_WIDTH];
-    assign out.tlast = s4.tlast;
+    /////////////////////////////////////////
+    //        stage 5: rounding bit        //
+    /////////////////////////////////////////
 
-    wire result_sign = s4.user[13];
-    wire signed [9:0] result_exponent = s4.user[12:3];
+    // The reciprocal of a mantissa that is not a power of two never terminates, so there are no ties: the result is
+    // rounded up when the real value has the bit below the last one of the mantissa set. The estimate, cut at that bit,
+    // is the real value or one above it. The residual 2^(48 - shift) - mantissa * candidate tells which, it is smaller
+    // than 2^24 in magnitude, so bit 24 of the product is its sign: set when the candidate is not above the real value,
+    // and then adding it to the candidate and dropping the last bit rounds correctly in both cases.
+    // Without EXACT_ROUNDING the bit is always 0, the candidate is only cut
+
+    // the data is the candidate, and above it the rounding bit
+    axi_stream #(.DATA_WIDTH(1 + 25), .USER_WIDTH(USER_WIDTH)) s5();
+
+    assign s4.ready = s5.ready;
+
+    wire [23:0] s4_input_mantissa = s4.data[25 +: 24];
+    wire [24:0] s4_candidate = s4.data[24:0];
+
+    wire rounding_bit;
+
+    generate
+        if(EXACT_ROUNDING)begin : exact_rounding
+            // only the low bits of the product are needed
+            wire [24:0] product = 25'(s4_input_mantissa) * s4_candidate;
+            assign rounding_bit = product[24];
+        end else begin : no_correction
+            assign rounding_bit = 1'b0;
+        end
+    endgenerate
+
+    initial s5.valid = 0;
+
+    always_ff @(posedge clock) begin
+        if(s5.ready) begin
+            s5.valid <= s4.valid;
+            s5.dest <= s4.dest;
+            s5.user <= s4.user;
+            s5.tlast <= s4.tlast;
+            s5.data <= {rounding_bit, s4_candidate};
+        end
+    end
+
+    assign s5.ready = out.ready;
+    assign out.valid = s5.valid;
+    assign out.dest = s5.dest;
+    assign out.user = s5.user[USER_WIDTH-1:META_WIDTH];
+    assign out.tlast = s5.tlast;
+
+    wire result_sign = s5.user[13];
+    wire signed [9:0] result_exponent = s5.user[12:3];
     fp_input_type result_in_type;
-    assign result_in_type = fp_input_type'(s4.user[2:0]);
+    assign result_in_type = fp_input_type'(s5.user[2:0]);
 
     // it never rounds up to 2.0, nor a denormal to the smallest normal number
-    wire [23:0] rounded_mantissa = 24'((26'(s4.data[24:0]) + 26'(s4.data[25])) >> 1);
+    wire [23:0] rounded_mantissa = 24'((26'(s5.data[24:0]) + 26'(s5.data[25])) >> 1);
 
     always_comb begin
         if(result_in_type == nan)begin

@@ -142,6 +142,7 @@ module fcore_core_shim (
 
     fCore #(
         .INIT_FILE(""),
+        .FP_IMPLEMENTATION("RTL"),
         .ENABLE_DEBUG_INTERFACE("TRUE")
     ) core (
         .clock(clock),

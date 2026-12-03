@@ -44,7 +44,8 @@ module fcore_complex #(
     parameter REPEAT_MODE = 0,
     parameter MULTICHANNEL_MODE = 0,
     parameter RAW_AXI_ACCESS = 0,
-    parameter ENABLE_ASSERTIONS = 1
+    parameter ENABLE_ASSERTIONS = 1,
+    string FP_IMPLEMENTATION = "IP"
 )(
     input wire core_clock,
     input wire interface_clock,
@@ -226,7 +227,8 @@ module fcore_complex #(
         .FULL_COMPARE(FULL_COMPARE),
         .TRANSLATION_TABLE_INIT(TRANSLATION_TABLE_INIT),
         .MAX_CHANNELS(MAX_CHANNELS),
-        .RAW_AXI_ACCESS(RAW_AXI_ACCESS)
+        .RAW_AXI_ACCESS(RAW_AXI_ACCESS),
+        .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
     )  core (
         .clock(core_clock),
         .axi_clock(interface_clock),

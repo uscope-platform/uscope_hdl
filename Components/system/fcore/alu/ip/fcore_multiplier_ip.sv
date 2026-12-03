@@ -14,7 +14,9 @@
 // limitations under the License.
 `timescale 10ns / 1ns
 
-module fcore_multiplier_ip (
+module fcore_multiplier_ip #(
+    string FP_IMPLEMENTATION = "IP"
+) (
     input wire clock,
     input wire reset,
     input wire enable,
@@ -29,7 +31,6 @@ module fcore_multiplier_ip (
     assign enabled_operand_a.dest = operand_a.dest;
     assign enabled_operand_a.user = operand_a.user;
     assign enabled_operand_a.tlast = operand_a.tlast;
-    assign operand_a.ready = enabled_operand_a.ready & enable;
 
 
     axi_stream enabled_operand_b();
@@ -38,50 +39,48 @@ module fcore_multiplier_ip (
     assign enabled_operand_b.dest = operand_b.dest;
     assign enabled_operand_b.user = operand_b.user;
     assign enabled_operand_b.tlast = operand_b.tlast;
-    assign operand_b.ready = enabled_operand_b.ready & enable;
-
-
-`ifdef FCORE_OWN_FP
-
-    fp_mul multiplier (
-        .clock(clock),
-        .in_a(enabled_operand_a),
-        .in_b(enabled_operand_b),
-        .out(result)
-    );
-
-`else
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) a();
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) b();
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) op();
-    vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) res();
 
 
 
-    amd_axi_stream_converter_slave  a_translator(
-        .in(enabled_operand_a),
-        .out(a)
-    );
-
-    amd_axi_stream_converter_slave  b_translator(
-        .in(enabled_operand_b),
-        .out(b)
-    );
-
-
-    amd_axi_stream_converter_master  res_translator(
-        .in(res),
-        .out(result)
-    );
+    if(FP_IMPLEMENTATION == "RTL")begin
+        fp_mul multiplier (
+            .clock(clock),
+            .in_a(enabled_operand_a),
+            .in_b(enabled_operand_b),
+            .out(result)
+        );
+    end else begin
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) a();
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) b();
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) op();
+        vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) res();
 
 
-    mul_sv mul_ip (
-        .aclk(clock),
-        .aresetn(reset),
-        .S_AXIS_A(a),
-        .S_AXIS_B(b),
-        .M_AXIS_RESULT(res)
-    );
-`endif
+
+        amd_axi_stream_converter_slave  a_translator(
+            .in(enabled_operand_a),
+            .out(a)
+        );
+
+        amd_axi_stream_converter_slave  b_translator(
+            .in(enabled_operand_b),
+            .out(b)
+        );
+
+
+        amd_axi_stream_converter_master  res_translator(
+            .in(res),
+            .out(result)
+        );
+
+
+        mul_sv mul_ip (
+            .aclk(clock),
+            .aresetn(reset),
+            .S_AXIS_A(a),
+            .S_AXIS_B(b),
+            .M_AXIS_RESULT(res)
+        );
+    end
 
 endmodule

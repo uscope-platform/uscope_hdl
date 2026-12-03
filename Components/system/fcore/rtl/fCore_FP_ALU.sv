@@ -25,7 +25,8 @@ module fCore_FP_ALU #(
     BITMANIP_IMPLEMENTED = 0,
     LOGIC_IMPLEMENTED = 0,
     FULL_COMPARE = 1,
-    CONDITIONAL_SELECT_IMPLEMENTED = 1
+    CONDITIONAL_SELECT_IMPLEMENTED = 1,
+    string FP_IMPLEMENTATION = "IP"
 )(
     input wire clock,
     input wire reset,
@@ -118,7 +119,9 @@ module fCore_FP_ALU #(
     wire compare_enable;
     assign compare_enable = opcode_del == fcore_isa::BGT | opcode_del == fcore_isa::BLE | opcode_del == fcore_isa::BEQ | opcode_del == fcore_isa::BNE;
 
-        fcore_adder_ip adder (
+        fcore_adder_ip #(
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        ) adder (
             .clock(clock),
             .reset(reset),
             .enable(add_enable),
@@ -128,7 +131,9 @@ module fCore_FP_ALU #(
             .result(add_result)
         );
 
-        fcore_itf_ip itf (
+        fcore_itf_ip #(
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        ) itf (
             .clock(clock),
             .reset(reset),
             .enable(itf_enable),
@@ -137,7 +142,9 @@ module fCore_FP_ALU #(
         );
 
 
-        fcore_fti_ip fti (
+        fcore_fti_ip #(
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        ) fti (
             .clock(clock),
             .reset(reset),
             .enable(fti_enable),
@@ -145,7 +152,9 @@ module fCore_FP_ALU #(
             .result(fti_result)
         );
 
-        fcore_multiplier_ip multiplier (
+        fcore_multiplier_ip #(
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        ) multiplier (
             .clock(clock),
             .reset(reset),
             .enable(mul_enable),
@@ -157,9 +166,9 @@ module fCore_FP_ALU #(
 
     generate 
         if(RECIPROCAL_PRESENT==1)begin
-
-        
-            fcore_reciprocal_ip reciprocal (
+            fcore_reciprocal_ip #(
+                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+            ) reciprocal (
                 .clock(clock),
                 .reset(reset),
                 .enable(rec_enable),

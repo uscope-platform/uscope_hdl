@@ -67,7 +67,9 @@ module fcore_multiplier_ip_shim (
     assign result_tlast = result.tlast;
     assign result.ready = result_ready;
 
-    fcore_multiplier_ip dut (
+    fcore_multiplier_ip #(
+        .FP_IMPLEMENTATION("RTL")
+    ) dut (
         .clock(clock),
         .reset(reset),
         .enable(1'b1),

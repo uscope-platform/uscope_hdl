@@ -36,7 +36,8 @@ module fCore #(
     parameter TRANSLATION_TABLE_INIT = "TRANSPARENT",
     parameter MAX_CHANNELS = 4,
     parameter RAW_AXI_ACCESS = 1,
-    parameter ENABLE_DEBUG_INTERFACE = "FALSE"
+    parameter ENABLE_DEBUG_INTERFACE = "FALSE",
+    string FP_IMPLEMENTATION = "IP"
 )(
     input wire clock,
     input wire axi_clock,
@@ -258,7 +259,8 @@ module fCore #(
         .BITMANIP_IMPLEMENTED(BITMANIP_IMPLEMENTED),
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
         .FULL_COMPARE(FULL_COMPARE),
-        .PIPELINE_DEPTH(PIPELINE_DEPTH)
+        .PIPELINE_DEPTH(PIPELINE_DEPTH),
+        .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
     )executor(
         .clock(clock),
         .reset(reset),

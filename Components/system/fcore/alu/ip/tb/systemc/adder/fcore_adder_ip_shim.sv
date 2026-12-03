@@ -81,7 +81,9 @@ module fcore_adder_ip_shim (
     assign result_tlast = result.tlast;
     assign result.ready = result_ready;
 
-    fcore_adder_ip dut (
+    fcore_adder_ip #(
+        .FP_IMPLEMENTATION("RTL")
+    ) dut (
         .clock(clock),
         .reset(reset),
         .enable(1'b1),

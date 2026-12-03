@@ -14,7 +14,9 @@
 // limitations under the License.
 `timescale 10ns / 1ns
 
-module fcore_fti_ip (
+module fcore_fti_ip #(
+    string FP_IMPLEMENTATION = "IP"
+)(
     input wire clock,
     input wire reset,
     input wire enable,
@@ -27,18 +29,15 @@ module fcore_fti_ip (
     assign enabled_operand_a.dest = operand_a.dest;
     assign enabled_operand_a.user = operand_a.user;
     assign enabled_operand_a.tlast = operand_a.tlast;
-    assign operand_a.ready = enabled_operand_a.ready & enable;
 
-
-`ifdef FCORE_OWN_FP
-
+ if(FP_IMPLEMENTATION == "RTL")begin
     fp_fti converter (
         .clock(clock),
         .reset(reset),
         .in(enabled_operand_a),
         .out(result)
     );
-`else
+end else begin
     vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) a();
     vivado_axis_v1_0 #( .TDATA_NUM_BYTES(4), .TDEST_WIDTH(32), .TUSER_WIDTH(32)) res();
 
@@ -62,6 +61,6 @@ module fcore_fti_ip (
         .S_AXIS_A(a),
         .M_AXIS_RESULT(res)
     );
-`endif
+end
 
 endmodule

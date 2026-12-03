@@ -61,8 +61,11 @@ module fp_itf #(
 
     assign in.ready = out.ready;
 
+    // the value is normalized to the width of the datapath, a bit more than the mantissa and the rounding bits
+    localparam NORMALIZED_WIDTH = INPUT_WIDTH > 26 ? INPUT_WIDTH : 26;
+
     axi_stream #(.DATA_WIDTH(INPUT_WIDTH+1), .USER_WIDTH(1)) stage_1(); // sign is mapped to user field;
-    axi_stream #(.DATA_WIDTH(INPUT_WIDTH+1), .USER_WIDTH(1)) stage_2(); // sign is mapped to user field the index of the MSB is mapped to dest field;
+    axi_stream #(.DATA_WIDTH(NORMALIZED_WIDTH), .USER_WIDTH(1)) stage_2(); // sign is mapped to user field, the exponent to the dest field;
 
     // -----------------------
     // Stage 1: Sign + Abs
@@ -95,8 +98,13 @@ module fp_itf #(
     endfunction
 
     // -----------------------
-    // Stage 2: Leading-One Detection
+    // Stage 2: Normalization + Exponent
     // -----------------------
+
+    // the leading one is shifted to the top, so that the rounding looks at fixed bits instead of at bits that depend on
+    // the position of the leading one
+    wire [$clog2(INPUT_WIDTH)-1:0] msb_index = get_msb_index(stage_1.data);
+    wire [NORMALIZED_WIDTH-1:0] normalized = NORMALIZED_WIDTH'(stage_1.data) << (NORMALIZED_WIDTH - 1 - msb_index);
 
     always_ff @(posedge clock) begin
         if (!reset) begin
@@ -104,45 +112,28 @@ module fp_itf #(
         end else begin
             stage_2.valid <= stage_1.valid;
             stage_2.user  <= stage_1.user;
-            stage_2.data  <= stage_1.data;
-            stage_2.dest  <= get_msb_index(stage_1.data);
+            stage_2.data  <= normalized;
+            if(FIXED_POINT_Q015)begin
+                stage_2.dest <= 127 + (msb_index - 15);
+            end else begin
+                stage_2.dest <= 127 + msb_index;
+            end
         end
     end
 
     // -----------------------
-    // Stage 3: Exponent + Mantissa + Pack
+    // Stage 3: Rounding + Pack
     // -----------------------
 
-    logic [7:0] exponent;
-    logic [7:0] pre_rounded_exponent;
+    // the mantissa and the rounding bits are the bits right under the leading one
+    wire [22:0] mantissa = stage_2.data[NORMALIZED_WIDTH-2 -: 23];
+    wire guard = stage_2.data[NORMALIZED_WIDTH-25];
+    wire sticky = |stage_2.data[NORMALIZED_WIDTH-26:0];
 
-    if(FIXED_POINT_Q015)begin
-        assign exponent = 127 + (stage_2.dest - 15);
-    end else begin
-        assign exponent = 127 + stage_2.dest;
-    end
+    wire round_up = guard & (sticky | mantissa[0]);
 
-    logic [38:0] shifted;
-    assign shifted = stage_2.dest<23 ? stage_2.data << (23 - stage_2.dest) : stage_2.data >> (stage_2.dest - 23);
-
-    logic round_up;
-    logic [22:0] mantissa;
-    logic [22:0] pre_rounded_mantissa;
-    assign pre_rounded_mantissa = shifted[22:0] +1'b1;
-
-    assign pre_rounded_exponent = exponent + 1'b1;
-
-    assign mantissa = shifted[22:0];
-
-    itf_rounding_engine #(
-        .DATA_WIDTH(INPUT_WIDTH)
-    ) rounder (
-        .data_in(stage_2.data),
-        .msb_index(stage_2.dest),
-        .mantissa_lsb(shifted[0]),
-        .round_up(round_up)
-    );
-
+    // a mantissa that rounds up to 2.0 carries into the exponent when they are incremented together
+    wire [30:0] rounded = {stage_2.dest[7:0], mantissa} + 31'(round_up);
 
     always_ff @(posedge clock) begin
         if (!reset) begin
@@ -150,19 +141,10 @@ module fp_itf #(
         end else begin
             out.valid <= stage_2.valid;
 
-            if (stage_2.data == 0) begin
+            if (!stage_2.data[NORMALIZED_WIDTH-1]) begin
                 out.data <= 32'h0000_0000; // zero
             end else begin
-                if(round_up) begin
-                    if(mantissa == 23'h7FFFFF) begin
-                        out.data <= {stage_2.user, pre_rounded_exponent, 23'b0};
-                    end else begin
-                        out.data <= {stage_2.user, exponent,pre_rounded_mantissa};
-                    end
-                end else begin
-                    out.data <= {stage_2.user, exponent, mantissa};
-                end
-
+                out.data <= {stage_2.user, rounded};
             end
         end
     end
