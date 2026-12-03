@@ -264,7 +264,6 @@ module istore_axi_if # (
                         axi.RLAST  <= 1'b0;
                         if (axi_arlen_cntr >= axi_arlen) begin
                             // Burst completed
-                            axi_arv_arr_flag <= 1'b0; // Clear flag to allow next AR transaction
                             r_state    <= R_IDLE;
                         end else begin
                             // Multi-beat burst: wait 1 cycle for next address data lookup
