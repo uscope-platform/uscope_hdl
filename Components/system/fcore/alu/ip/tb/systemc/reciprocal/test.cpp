@@ -100,8 +100,8 @@ public:
     }
 
 private:
-    // two conversions of two cycles and one cycle for the division
-    static constexpr int latency = 5;
+    // the pipeline of fp_reciprocal
+    static constexpr int latency = 7;
     static constexpr int reset_cycles = 4;
     static constexpr int drain_cycles = 16;
     static constexpr uint32_t user_offset = 5;
