@@ -45,10 +45,15 @@ module newton_raphson_iteration #(
 
     localparam [CALC_WIDTH-1:0] ONE = CALC_WIDTH'(1) << (MANTISSA_WIDTH + 1 + GUARD_BITS);
 
-    wire [MANTISSA_WIDTH+1+GUARD_BITS:0] truncated_intermediate = (CALC_WIDTH'(mantissa) * guess) >> (GUESS_WIDTH - 2 - GUARD_BITS);
+    // The error is ONE minus the product cut by CUT_BITS. It is computed before cutting, as one multiply and subtract,
+    // which fits in the DSP of the multiplier together with the register that ends the first clock. The bits below
+    // the cut are all set in the minuend, so they give no borrow and the result is the same as cutting first
+    localparam CUT_BITS = GUESS_WIDTH - 2 - GUARD_BITS;
+    localparam DIFFERENCE_WIDTH = CUT_BITS + ERROR_WIDTH;
+    localparam [CALC_WIDTH-1:0] MINUEND = (ONE << CUT_BITS) | ((CALC_WIDTH'(1) << CUT_BITS) - 1);
 
     // only the low bits of the difference are needed
-    wire [ERROR_WIDTH-1:0] error = ERROR_WIDTH'(ONE - CALC_WIDTH'(truncated_intermediate));
+    wire [DIFFERENCE_WIDTH-1:0] difference = DIFFERENCE_WIDTH'(MINUEND - CALC_WIDTH'(mantissa) * guess);
 
     // the iteration is split in two clocks, the guess and the mantissa follow the error
     axi_stream #(
@@ -56,6 +61,8 @@ module newton_raphson_iteration #(
         .USER_WIDTH(in.USER_WIDTH),
         .DEST_WIDTH(in.DEST_WIDTH)
     ) interstage();
+    reg [DIFFERENCE_WIDTH-1:0] interstage_difference;
+    assign interstage.data = interstage_difference[CUT_BITS +: ERROR_WIDTH];
     reg [GUESS_WIDTH-1:0] interstage_guess;
     reg [MANTISSA_WIDTH-1:0] interstage_mantissa;
 
@@ -84,7 +91,7 @@ module newton_raphson_iteration #(
             interstage.tlast <= in.tlast;
             out.tlast <= interstage.tlast;
 
-            interstage.data <= error;
+            interstage_difference <= difference;
             interstage_guess <= guess;
             interstage_mantissa <= mantissa;
             out.data <= {interstage_mantissa, rounded[RESULT_WIDTH-1:0]};
