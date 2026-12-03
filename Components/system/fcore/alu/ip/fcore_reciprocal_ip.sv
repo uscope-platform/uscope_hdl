@@ -35,10 +35,7 @@ module fcore_reciprocal_ip (
 `ifdef FCORE_OWN_FP
 
     fp_reciprocal #(
-        .GUARD_BITS(22),
-        .FLUSH_DENORMALS(0),
-        .SINGLE_ROUNDING(1),
-        .EXACT_ROUNDING(1)
+        .FLUSH_DENORMALS(0)
     ) reciprocal (
         .clock(clock),
         .reset(reset),
