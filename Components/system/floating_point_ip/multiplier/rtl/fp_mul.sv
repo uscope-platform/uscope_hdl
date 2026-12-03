@@ -39,48 +39,22 @@ module fp_mul #(
     wire inputs_valid;
     assign inputs_valid = in_a.valid & in_b.valid;
 
-    // zeros, infinities and NaNs skip the datapath, the result is decided on the inputs and carried to the output
-    wire product_sign;
-    assign product_sign = in_a.data[31] ^ in_b.data[31];
-
-    wire a_is_nan, a_is_infinity, a_is_zero, b_is_nan, b_is_infinity, b_is_zero;
-    assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
-    assign a_is_infinity = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] == 0);
-    assign a_is_zero = FLUSH_DENORMALS ? (in_a.data[30:23] == 0) : (in_a.data[30:0] == 0);
-    assign b_is_nan = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] != 0);
-    assign b_is_infinity = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] == 0);
-    assign b_is_zero = FLUSH_DENORMALS ? (in_b.data[30:23] == 0) : (in_b.data[30:0] == 0);
-
-    // an infinity times zero is a NaN
-    wire infinity_times_zero;
-    assign infinity_times_zero = (a_is_infinity & b_is_zero) | (a_is_zero & b_is_infinity);
-
-    reg [31:0] special_result;
-    always_comb begin
-        special_result = {product_sign, 8'hFF, 23'b0};
-        if(a_is_zero | b_is_zero)begin
-            special_result = {product_sign, 31'b0};
-        end
-        if(a_is_nan | b_is_nan | infinity_times_zero)begin
-            special_result = 32'h7FC00000;
-        end
-    end
-
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
     /////////////////////////////////////////
 
     reg s0_a_sign = 0;
+    // the exponent field is all ones, infinities and NaNs
+    reg s0_a_exponent_max = 0;
     reg [7:0] s0_a_exponent = 0;
     reg [23:0] s0_a_mantissa = 0;
 
     reg s0_b_sign = 0;
+    reg s0_b_exponent_max = 0;
     reg [7:0] s0_b_exponent = 0;
     reg [23:0] s0_b_mantissa = 0;
 
     reg stage_0_valid = 0;
-    reg s0_special = 0;
-    reg [31:0] s0_special_result = 0;
 
     reg [user_width-1:0] s0_user;
     reg [dest_width-1:0] s0_dest;
@@ -88,8 +62,6 @@ module fp_mul #(
 
     always_ff @(posedge clock) if(out.ready) begin
         stage_0_valid <= inputs_valid;
-        s0_special <= (in_a.data[30:23] == 8'hFF) | (in_b.data[30:23] == 8'hFF) | a_is_zero | b_is_zero;
-        s0_special_result <= special_result;
         if(inputs_valid)begin
                 
             if(FORWARD_USER == "A")
@@ -108,10 +80,12 @@ module fp_mul #(
                 s0_tlast <= in_b.tlast;
 
             s0_a_sign <= in_a.data[31];
+            s0_a_exponent_max <= in_a.data[30:23] == 8'hFF;
             s0_a_exponent <= (in_a.data[30:23] == 0) ? 8'd1 : in_a.data[30:23];
             s0_a_mantissa <= {in_a.data[30:23] != 0, in_a.data[22:0]};
 
             s0_b_sign <=  in_b.data[31];
+            s0_b_exponent_max <= in_b.data[30:23] == 8'hFF;
             s0_b_exponent <= (in_b.data[30:23] == 0) ? 8'd1 : in_b.data[30:23];
             s0_b_mantissa <= {in_b.data[30:23] != 0, in_b.data[22:0]};
         end
@@ -120,6 +94,35 @@ module fp_mul #(
     /////////////////////////////////////////
     //       stage 1: add exponents.       //
     /////////////////////////////////////////
+
+    // zeros, infinities and NaNs skip the datapath, the result is decided here and carried to the output.
+    // It is decided on the registers of stage 0: the inputs of the module arrive too late to also be decoded.
+    // The hidden bit of a mantissa is 0 when the exponent field is, for zeros and denormals
+    wire product_sign;
+    assign product_sign = s0_a_sign ^ s0_b_sign;
+
+    wire a_is_nan, a_is_infinity, a_is_zero, b_is_nan, b_is_infinity, b_is_zero;
+    assign a_is_nan = s0_a_exponent_max && (s0_a_mantissa[22:0] != 0);
+    assign a_is_infinity = s0_a_exponent_max && (s0_a_mantissa[22:0] == 0);
+    assign a_is_zero = !s0_a_mantissa[23] && (FLUSH_DENORMALS || s0_a_mantissa[22:0] == 0);
+    assign b_is_nan = s0_b_exponent_max && (s0_b_mantissa[22:0] != 0);
+    assign b_is_infinity = s0_b_exponent_max && (s0_b_mantissa[22:0] == 0);
+    assign b_is_zero = !s0_b_mantissa[23] && (FLUSH_DENORMALS || s0_b_mantissa[22:0] == 0);
+
+    // an infinity times zero is a NaN
+    wire infinity_times_zero;
+    assign infinity_times_zero = (a_is_infinity & b_is_zero) | (a_is_zero & b_is_infinity);
+
+    reg [31:0] special_result;
+    always_comb begin
+        special_result = {product_sign, 8'hFF, 23'b0};
+        if(a_is_zero | b_is_zero)begin
+            special_result = {product_sign, 31'b0};
+        end
+        if(a_is_nan | b_is_nan | infinity_times_zero)begin
+            special_result = 32'h7FC00000;
+        end
+    end
 
     reg [23:0] s1_a_mantissa = 0;
     reg [23:0] s1_b_mantissa = 0;
@@ -141,11 +144,11 @@ module fp_mul #(
         s1_b_mantissa <= s0_b_mantissa;
 
         stage_1_valid <= stage_0_valid;
-        s1_special <= s0_special;
-        s1_special_result <= s0_special_result;
+        s1_special <= s0_a_exponent_max | s0_b_exponent_max | a_is_zero | b_is_zero;
+        s1_special_result <= special_result;
 
         exponent_sum <= 10'(s0_a_exponent + s0_b_exponent) - 127;
-        s1_sign <= s0_a_sign ^ s0_b_sign;
+        s1_sign <= product_sign;
 
         s1_user <= s0_user;
         s1_dest <= s0_dest;

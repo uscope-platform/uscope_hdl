@@ -165,8 +165,14 @@ module fp_reciprocal #(
     //         stage 4: candidate          //
     /////////////////////////////////////////
 
-    // the data is the candidate, and above it the mantissa of the input
-    axi_stream #(.DATA_WIDTH(24 + 25), .USER_WIDTH(USER_WIDTH)) s4();
+    // The correction multiplier of the next stage is wider than a DSP. Its multiplication is split at this bit of the
+    // candidate: what the bits above give is computed here, and the DSP of the next stage adds it to what the bits below
+    // give. Otherwise the two parts are added in the fabric, after the DSP
+    localparam SPLIT_BIT = 17;
+    localparam HIGH_WIDTH = 25 - SPLIT_BIT;
+
+    // the data is the candidate, above it the mantissa of the input, and above it the part of their product
+    axi_stream #(.DATA_WIDTH(HIGH_WIDTH + 24 + 25), .USER_WIDTH(USER_WIDTH)) s4();
 
     assign s3.ready = s4.ready;
 
@@ -181,6 +187,17 @@ module fp_reciprocal #(
     wire [1:0] denormal_shift = (FLUSH_DENORMALS || s3_exponent > 0) ? 2'd0 : 2'(10'sd1 - s3_exponent);
     wire [24:0] candidate = (s3_power_of_two ? 25'h1000000 : s3_estimate) >> denormal_shift;
 
+    wire [HIGH_WIDTH-1:0] s3_high_product;
+
+    generate
+        if(EXACT_ROUNDING)begin : high_part
+            // only the bits that reach bit 24 of the whole product are needed
+            assign s3_high_product = HIGH_WIDTH'(s3_input_mantissa[HIGH_WIDTH-1:0] * candidate[24:SPLIT_BIT]);
+        end else begin : no_high_part
+            assign s3_high_product = '0;
+        end
+    endgenerate
+
     initial s4.valid = 0;
 
     always_ff @(posedge clock) begin
@@ -189,7 +206,7 @@ module fp_reciprocal #(
             s4.dest <= s3.dest;
             s4.user <= {s3.user[USER_WIDTH-1:13], s3_exponent, s3.user[2:0]};
             s4.tlast <= s3.tlast;
-            s4.data <= {s3_input_mantissa, candidate};
+            s4.data <= {s3_high_product, s3_input_mantissa, candidate};
         end
     end
 
@@ -211,13 +228,15 @@ module fp_reciprocal #(
 
     wire [23:0] s4_input_mantissa = s4.data[25 +: 24];
     wire [24:0] s4_candidate = s4.data[24:0];
+    wire [HIGH_WIDTH-1:0] s4_high_product = s4.data[49 +: HIGH_WIDTH];
 
     wire rounding_bit;
 
     generate
         if(EXACT_ROUNDING)begin : exact_rounding
             // only the low bits of the product are needed
-            wire [24:0] product = 25'(s4_input_mantissa) * s4_candidate;
+            (* use_dsp = "yes" *) wire [24:0] product = 25'(s4_input_mantissa) * s4_candidate[SPLIT_BIT-1:0]
+                                                        + {s4_high_product, SPLIT_BIT'(0)};
             assign rounding_bit = product[24];
         end else begin : no_correction
             assign rounding_bit = 1'b0;
