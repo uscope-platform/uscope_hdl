@@ -158,7 +158,7 @@ module axis_to_axil (
                   end  
                 end
                 reader_send_address: begin
-                    axi_out.ARADDR <= axis_read_request_buffered.data;
+                    axi_out.ARADDR <= latched_read_address;
                     axi_out.ARVALID <= 1;
                     reader_state <= reader_wait_data;
                 end

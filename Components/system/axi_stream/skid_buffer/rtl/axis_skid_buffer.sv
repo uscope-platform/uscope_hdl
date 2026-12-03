@@ -78,24 +78,19 @@ module axis_skid_buffer #(
             // Outputs are combinatorially determined from inputs
             assign	axis_out.valid = reset && (axis_in.valid || input_skidding);
     
+            // When nothing is skidding the output follows the input, whether it is valid or not: a branch that left
+            // the outputs unassigned would make latches
             always_comb begin
                 if (input_skidding) begin
                     axis_out.data = data_buffer;
                     axis_out.dest = dest_buffer;
                     axis_out.user = user_buffer;
                     axis_out.tlast = tlast_buffer;
-                end else if(axis_in.valid) begin
+                end else begin
                     axis_out.data = axis_in.data;
                     axis_out.dest = axis_in.dest;
                     axis_out.user = axis_in.user;
                     axis_out.tlast = axis_in.tlast;
-                end else begin
-                    if(LATCHING==1)begin
-                        axis_out.data = 0;    
-                        axis_out.dest = 0;    
-                        axis_out.user = 0;    
-                        axis_out.tlast = 0;
-                    end
                 end
             end
             

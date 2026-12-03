@@ -45,7 +45,7 @@ module upsizer#(
 
             axis_skid_buffer #(
                 .REGISTER_OUTPUT(0),
-                .LATCHING(0)
+                .LATCHING(1)
             ) backpressure_buffer (
                 .clock(clock),
                 .reset(reset),
