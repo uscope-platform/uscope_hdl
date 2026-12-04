@@ -24,6 +24,7 @@ module uscope_testing_logic #(
     input wire clock,
     input wire reset,
     output wire dma_done,
+    output wire rpu_interrupt,
     axi_lite.slave axi_in,
     AXI.master scope_out
 );
@@ -32,25 +33,28 @@ module uscope_testing_logic #(
     axi_lite #(.INTERFACE_NAME("TIMEBASE")) timebase_axi();
     axi_lite #(.INTERFACE_NAME("SCOPE")) scope_axi();
     axi_lite #(.INTERFACE_NAME("GPIO")) gpio_axi();
+    axi_lite #(.INTERFACE_NAME("GPIO")) wave_gen_axi();
 
 
     localparam axi_address_t timebase_addr = BASE_ADDRESS + 0;
     localparam axi_address_t scope_addr = BASE_ADDRESS + 'h10000;
     localparam axi_address_t gpio_addr = BASE_ADDRESS + 'h20000;
+    localparam axi_address_t wave_gen_addr = BASE_ADDRESS + 'h20000;
 
+    localparam int N_SLAVES = 4;
 
     axil_crossbar_interface #(
         .DATA_WIDTH(32),
         .ADDR_WIDTH($bits(axi_address_t)),
         .NM(1),
-        .NS(3),
-        .SLAVE_ADDR('{gpio_addr, timebase_addr,scope_addr}),
-        .SLAVE_MASK('{3{32'hf0000}})
+        .NS(N_SLAVES),
+        .SLAVE_ADDR('{wave_gen_addr, gpio_addr, timebase_addr,scope_addr}),
+        .SLAVE_MASK('{N_SLAVES{32'hf0000}})
     ) axi_xbar (
         .clock(clock),
         .reset(reset),
         .slaves('{axi_in}),
-        .masters('{gpio_axi, timebase_axi, scope_axi})
+        .masters('{wave_gen_axi, gpio_axi, timebase_axi, scope_axi})
     );
 
     wire enable, sampling_sync;
@@ -105,6 +109,18 @@ module uscope_testing_logic #(
         end
     end
 
+    axi_stream wave_gen_out();
+    
+    waveform_generator #(
+        .N_OUTPUTS(6),
+        .TIMEBASE_WIDTH(24)
+    )data_gen(
+        .clock(clock),
+        .reset(reset),
+        .trigger(sampling_sync),
+        .axi_in(wave_gen_axi),
+        .data_out(wave_gen_out)
+    );
 
     uScope_stream_dma #(
         .SCOPE_BASE_ADDRESS(scope_addr),
@@ -122,5 +138,6 @@ module uscope_testing_logic #(
         .data_in(scope_in)
     );
     
+    assign rpu_interrupt = ~sampling_sync;
 
 endmodule
