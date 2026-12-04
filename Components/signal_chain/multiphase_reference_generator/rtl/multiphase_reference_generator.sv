@@ -27,7 +27,7 @@ module multiphase_reference_generator #(
     input wire [15:0] phase_shifts [N_PHASES-1:0],
     output wire angle_emulation,
     axi_stream.master angle_out,
-    axi_stream.slave phase,
+    axi_stream.slave angle_in,
     axi_stream.master reference_out,
     axi_lite.slave axil
 );
@@ -115,11 +115,11 @@ module multiphase_reference_generator #(
             generator_inner_phase.data <= emulated_phase.data;
             generator_inner_phase.valid <= emulated_phase.valid;
             emulated_phase.ready <= generator_inner_phase.ready;
-            phase.ready <= 1;
+            angle_in.ready <= 1;
         end else begin
-            generator_inner_phase.data <= phase.data;
-            generator_inner_phase.valid <= phase.valid;
-            phase.ready <= generator_inner_phase.ready;
+            generator_inner_phase.data <= angle_in.data;
+            generator_inner_phase.valid <= angle_in.valid;
+            angle_in.ready <= generator_inner_phase.ready;
             emulated_phase.ready <= 1;
         end
     end
