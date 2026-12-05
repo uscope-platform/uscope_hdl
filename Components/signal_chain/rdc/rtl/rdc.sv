@@ -21,7 +21,8 @@ module rdc #(
     output reg excitation,
     axi_stream.slave analog_in,
     axi_stream.slave angle,
-    axi_stream.slave control
+    axi_stream.slave control,
+    axi_lite.slave axi_in
 );
 
 
@@ -29,29 +30,25 @@ module rdc #(
         reg [31:0] offset;
         reg [31:0] dds_divider;
         reg [31:0] modulator_divider;
-    } rdc_registers_t;
+    } rdc_registers;
 
-    rdc_registers_t regs;
-    
-    localparam N_REGISTERS = 3;
-    reg [31:0] cu_write_registers [N_REGISTERS-1:0];
-    reg [31:0] cu_read_registers  [N_REGISTERS-1:0];
-
+    rdc_registers registers;
 
     axil_simple_register_cu #(
-        .N_READ_REGISTERS(N_REGISTERS),
-        .N_WRITE_REGISTERS(N_REGISTERS),
+        .READ_TYPE(rdc_registers),
+        .WRITE_TYPE(rdc_registers),
         .REGISTERS_WIDTH(32),
         .ADDRESS_MASK('hff)
     ) CU (
         .clock(clock),
         .reset(reset),
-        .input_registers(cu_read_registers),
-        .output_registers(cu_write_registers),
-        .axil(control)
+        .input_registers(registers),
+        .output_registers(registers),
+        .axil(axi_in)
     );
 
 
+    //TODO: WIRE UP RDC CORE TO THE AXI INTERFACE
 
 
 
