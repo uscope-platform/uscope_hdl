@@ -99,7 +99,7 @@ module waveform_generator #(
             )sine_gen(
                 .clock(clock),
                 .reset(reset),
-                .trigger(trigger),
+                .trigger(trigger & registers.active_channels>output_idx),
                 .parameters(parameters[output_idx]),
                 .data_out(sine_out[output_idx])
             );
