@@ -131,11 +131,19 @@ interface axi_stream #(DATA_WIDTH = 32, USER_WIDTH = 32, DEST_WIDTH = 32, CLOCK_
         tlast <= 0;
     endtask
 
+    // Holds valid until a clock edge where ready is high takes the word.
+    // Call on a rising clock edge: ready is checked half a period later, where it is stable.
+    task hold_until_taken();
+        valid <= 1'b1;
+        #(CLOCK_PERIOD* 1ns / 2);
+        while(!ready) #(CLOCK_PERIOD* 1ns);
+        #(CLOCK_PERIOD* 1ns / 2) valid <= 1'b0;
+    endtask
+
     task write_dest(input logic [DEST_WIDTH-1:0] destination, logic [DATA_WIDTH-1:0] write_data);
         data <= write_data;
         dest <= destination;
-        wait(ready) valid <= 1'b1;
-        #(CLOCK_PERIOD* 1ns) valid <= 1'b0;
+        hold_until_taken();
         wait(ready==1);
     endtask
 
@@ -144,8 +152,7 @@ interface axi_stream #(DATA_WIDTH = 32, USER_WIDTH = 32, DEST_WIDTH = 32, CLOCK_
         user <= user_in;
         dest <= destination;
         tlast <= tlast_in;
-        wait(ready) valid <= 1'b1;
-        #(CLOCK_PERIOD* 1ns) valid <= 1'b0;
+        hold_until_taken();
         wait(ready==1);
     endtask
     
@@ -153,20 +160,15 @@ interface axi_stream #(DATA_WIDTH = 32, USER_WIDTH = 32, DEST_WIDTH = 32, CLOCK_
         data <= write_data;
         dest <= destination;
         tlast <= write_tlast;
-        wait(ready) valid <= 1'b1;
-        #(CLOCK_PERIOD* 1ns) valid <= 1'b0;
+        hold_until_taken();
         tlast <= 0;
         wait(ready==1);
     endtask
 
     task write (input logic [DATA_WIDTH-1:0] wr_data);
-        //WRITE ADDR
-        if(ready) begin
-            data <= wr_data;
-            valid <= 1;
-            #(CLOCK_PERIOD* 1ns) valid <= 0;
-            wait(ready==1);
-        end;
+        data <= wr_data;
+        hold_until_taken();
+        wait(ready==1);
     endtask
 
 endinterface

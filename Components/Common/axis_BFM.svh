@@ -36,25 +36,31 @@ class axis_BFM #(int DATA_WIDTH = 32,int USER_WIDTH = 32, int DEST_WIDTH = 32);
         end
     endfunction
 
+    // Holds valid until a clock edge where ready is high takes the word.
+    // Call on a rising clock edge: ready is checked half a period later, where it is stable.
+    task hold_until_taken();
+        this.axis.valid <= 1'b1;
+        #(this.clock_period / 2);
+        while(!this.axis.ready) #(this.clock_period);
+        #(this.clock_period / 2) this.axis.valid <= 1'b0;
+    endtask
+
     task write(input logic [31:0] write_data);
         this.axis.data <= write_data;
-        wait(this.axis.ready) this.axis.valid <= 1'b1;
-        #(this.clock_period) this.axis.valid <= 1'b0;
+        hold_until_taken();
     endtask
     
     task write_dest(input logic [31:0] write_data, logic [31:0] destination);
         this.axis.data <= write_data;
         this.axis.dest <= destination;
-        wait(this.axis.ready) this.axis.valid <= 1'b1;
-        #(this.clock_period) this.axis.valid <= 1'b0;
+        hold_until_taken();
     endtask
 
     task write_du(input logic [31:0] write_data, logic [31:0] destination, logic [31:0] user);
         this.axis.data <= write_data;
         this.axis.dest <= destination;
         this.axis.user <= user;
-        wait(this.axis.ready) this.axis.valid <= 1'b1;
-        #(this.clock_period) this.axis.valid <= 1'b0;
+        hold_until_taken();
     endtask
 
     task write_complete(input logic [31:0] write_data, logic [31:0] destination, logic [31:0] user, logic tlast, logic wait_ready);
@@ -63,8 +69,7 @@ class axis_BFM #(int DATA_WIDTH = 32,int USER_WIDTH = 32, int DEST_WIDTH = 32);
         this.axis.user <= user;
         this.axis.tlast <= tlast;
         if(wait_ready)begin
-            wait(this.axis.ready) this.axis.valid <= 1'b1;
-            #(this.clock_period) this.axis.valid <= 1'b0;
+            hold_until_taken();
         end else begin
             this.axis.valid <= 1'b1;
             #(this.clock_period) this.axis.valid <= 1'b0;
