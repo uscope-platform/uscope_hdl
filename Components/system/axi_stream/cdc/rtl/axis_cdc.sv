@@ -16,19 +16,19 @@
 `timescale 10ns / 1ns
 
 module axis_cdc #(
-parameter CDC_STYLE = "FF",
+    parameter CDC_STYLE = "FF",
     N_STAGES_IN = 2,
     N_STAGES_OUT = 3,
     DATA_WIDTH = 32,
     USER_WIDTH = 32, 
     DEST_WIDTH = 32
-  )(
+)(
     input wire reset,
     input wire clock_in,
     input wire clock_out,
     axi_stream.slave in,
     axi_stream.master out
-    );
+);
 
 
 
