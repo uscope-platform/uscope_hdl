@@ -44,7 +44,7 @@ module fCore #(
     input wire reset,
     input wire reset_axi,
     input wire run,
-    output wire [$clog2(MAX_CHANNELS)-1:0]n_channels,
+    output wire [$clog2(MAX_CHANNELS+1)-1:0]n_channels,
     output wire done,
     output wire fault,
     output wire efi_start,

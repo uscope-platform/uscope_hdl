@@ -32,7 +32,7 @@ module fCore_ControlUnit #(
     input wire core_stop,
     input wire result_valid,
     input wire [2*INSTRUCTION_WIDTH-1:0] wide_instruction_in,
-    input wire [$clog2(MAX_CHANNELS)-1:0] n_channels,
+    input wire [$clog2(MAX_CHANNELS+1)-1:0] n_channels,
     output reg [PC_WIDTH-1: 0] program_counter,
     output reg [INSTRUCTION_WIDTH-1:0] load_data,
     output reg decoder_enable,

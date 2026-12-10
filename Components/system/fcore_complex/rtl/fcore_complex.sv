@@ -132,7 +132,7 @@ module fcore_complex #(
 
     axi_stream constants_out();
 
-    wire [$clog2(MAX_CHANNELS)-1:0] n_channels;
+    wire [$clog2(MAX_CHANNELS+1)-1:0] n_channels;
 
     localparam [AXI_ADDR_WIDTH-1:0] AXI_ADDRESSES [2:0] = '{
         DMA_BASE_ADDRESS + 'h2000,

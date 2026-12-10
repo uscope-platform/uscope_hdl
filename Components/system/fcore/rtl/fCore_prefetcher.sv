@@ -22,7 +22,7 @@ module fCore_prefetcher #(parameter INSTRUCTION_WIDTH = 16, OPCODE_WIDTH = 5, MA
     input wire run,
     input wire [2*INSTRUCTION_WIDTH-1:0] instruction_in,
     input wire [$clog2(MAX_CHANNELS)-1:0] channel_address_in,
-    input wire [$clog2(MAX_CHANNELS)-1:0] n_channels,
+    input wire [$clog2(MAX_CHANNELS+1)-1:0] n_channels,
     output reg [INSTRUCTION_WIDTH-1:0] instruction_out,
     output reg [INSTRUCTION_WIDTH-1:0] load_data,
     output reg [$clog2(MAX_CHANNELS)-1:0] channel_address_out,

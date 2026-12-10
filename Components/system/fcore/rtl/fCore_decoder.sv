@@ -29,7 +29,7 @@ module fCore_decoder #(
     input wire clock,
     input wire reset,
     input wire enable,
-    input wire [$clog2(MAX_CHANNELS)-1:0] n_channels,
+    input wire [$clog2(MAX_CHANNELS+1)-1:0] n_channels,
     input wire [REG_ADDR_WIDTH-1:0] writeback_addr,
     input wire [INSTRUCTION_WIDTH-1:0] load_data,
     output reg [OPCODE_WIDTH-1:0] exec_opcode,
