@@ -25,6 +25,9 @@
 //     differences  program, register, core, emulator
 //     divergences  program, instruction, opcode, text, register, core, emulator, operands
 //     labels       program, cause, origin_opcode, origin_distance
+//     coverage     run, point, bin, hits
+//
+// coverage has every bin of fuzz_coverage.hpp for each run, with how many times its programs hit it.
 //
 // The image and the expected registers are blobs of 32 bit words in the order of the machine. outcome is passed,
 // diverged, hang, fault or emulator_error. A divergence is the first instruction, in program order, whose result differs
@@ -40,6 +43,7 @@
 #include <vector>
 
 #include "fcore_fuzz_source.hpp"
+#include "fuzz_coverage.hpp"
 
 struct sqlite3;
 
@@ -82,7 +86,15 @@ struct report_line {
     int64_t example;
 };
 
-/// The programs of a run that did not pass, grouped
+/// How much of a coverage point a run has hit, and a few of the bins it has not
+struct coverage_line {
+    std::string point;
+    int64_t hit;
+    int64_t bins;
+    std::vector<std::string> missed;
+};
+
+/// The programs of a run that did not pass, grouped, and what all of them covered
 struct run_report {
     /// by outcome
     std::vector<report_line> outcomes;
@@ -94,6 +106,7 @@ struct run_report {
     /// between the two instructions, the ten most frequent of each
     std::vector<report_line> origins;
     std::vector<report_line> distances;
+    std::vector<coverage_line> coverage;
 };
 
 /// A program read back from the database
@@ -121,6 +134,9 @@ public:
     /// A program of a run, with its outcome and the registers that differ. Returns its id
     int64_t store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
                           const std::vector<register_difference> &differences, const std::optional<program_divergence> &divergence);
+
+    /// Adds to the hits the run already has, as each of its jobs brings its own
+    void add_coverage(int64_t run, const std::vector<coverage_bin> &bins);
 
     run_report summarise(int64_t run);
 

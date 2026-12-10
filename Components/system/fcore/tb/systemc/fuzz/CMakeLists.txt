@@ -35,7 +35,7 @@ execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY ${FCORE_
                 OUTPUT_VARIABLE TOOLCHAIN_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE)
 
 sctb_add_test(fcore_fuzz
-    SOURCES fcore_fuzz_tb.cpp fuzz_store.cpp
+    SOURCES fcore_fuzz_tb.cpp fuzz_store.cpp fuzz_coverage.cpp
     TOP fcore_fuzz_shim
     RTL ${FCORE_RTL}
     VERILATOR_ARGS ${FCORE_VERILATOR_ARGS}

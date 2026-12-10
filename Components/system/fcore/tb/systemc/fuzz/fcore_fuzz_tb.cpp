@@ -45,6 +45,9 @@
 // its own seed, the seed of the run plus the number of the job, and they all record into the same run of the database,
 // which is reported once they are done. The output of a job goes to <database>.job<n>.log, kept only if the job breaks.
 //
+// The situations the programs put the pipeline in are counted, see fuzz_coverage.hpp, and the report ends with how many
+// of them the run has been through, with a few of the ones it has not. All the bins are in the database.
+//
 // A run prints its progress and ends with a report: the programs that did not pass, by outcome, by the opcode of the
 // first instruction that diverges, by cause, and by where the wrong values come from, each with the shortest program to
 // replay. --verbose also prints each of those programs as it
@@ -67,6 +70,7 @@
 
 #include "Vfcore_fuzz_shim.h"
 #include "fcore_fuzz_source.hpp"
+#include "fuzz_coverage.hpp"
 #include "fuzz_store.hpp"
 #include "sctb/testbench.hpp"
 
@@ -207,6 +211,10 @@ private:
         const int64_t first = opts.get_integer("first", 0);
         const bool store_all = opts.has("store-all");
 
+        std::vector<std::pair<std::string, int>> opcodes;
+        for(const latency_probe &probe : fuzz_source::latency_probes()) opcodes.emplace_back(probe.opcode, probe.table_latency);
+        fuzz_coverage coverage(opcodes);
+
         sctb::progress progress(n_programs, 10);
         int64_t failed = 0;
         for(int64_t index = 0; index < n_programs; index++){
@@ -225,6 +233,7 @@ private:
             }
             const program_result result = run_program(program);
             tell_parent(result.outcome == "passed");
+            coverage.add(program.instructions);
             if(result.outcome != "passed") {
                 failed++;
                 // counted for the verdict, printed only when it is verbose
@@ -236,6 +245,7 @@ private:
                                                                settings.seed, static_cast<long long>(id)), program, result);
         }
         progress.finish();
+        store->add_coverage(run_id, coverage.bins());
         store->finish_run(run_id, failed);
         if(!is_job) print_summary(run_id, failed);
     }
@@ -353,6 +363,14 @@ private:
         section("cause:", summary.causes);
         section("the core wrote the result of another instruction:", summary.origins);
         section("how far that instruction is, in instructions:", summary.distances);
+        if(!summary.coverage.empty()) reporter.info("pipeline coverage:");
+        for(const coverage_line &point : summary.coverage){
+            std::string missed;
+            for(const std::string &bin : point.missed) missed += (missed.empty() ? "never: " : ", ") + bin;
+            reporter.info(sctb::format("    %-20s %5lld of %-5lld %5.1f%%  %s", point.point.c_str(), static_cast<long long>(point.hit),
+                                       static_cast<long long>(point.bins), 100.0 * static_cast<double>(point.hit) / static_cast<double>(point.bins),
+                                       missed.c_str()));
+        }
         reporter.info("database: " + opts.get("db", "fuzz.sqlite"));
     }
 

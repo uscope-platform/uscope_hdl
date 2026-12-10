@@ -131,6 +131,13 @@ fuzz_store::fuzz_store(const std::string &path) {
             origin_opcode TEXT,
             origin_distance INTEGER
         );
+        CREATE TABLE IF NOT EXISTS coverage(
+            run INTEGER REFERENCES runs(id),
+            point TEXT,
+            bin TEXT,
+            hits INTEGER,
+            UNIQUE(run, point, bin)
+        );
     )");
 }
 
@@ -206,6 +213,17 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
     return id;
 }
 
+void fuzz_store::add_coverage(int64_t run, const std::vector<coverage_bin> &bins) {
+    execute("BEGIN IMMEDIATE");
+    for(const coverage_bin &bin : bins){
+        statement row(database, "INSERT INTO coverage(run, point, bin, hits) VALUES(?, ?, ?, ?) "
+                                "ON CONFLICT(run, point, bin) DO UPDATE SET hits = hits + excluded.hits");
+        row.bind(1, run).bind(2, bin.point).bind(3, bin.name).bind(4, bin.hits);
+        row.step();
+    }
+    execute("COMMIT");
+}
+
 run_report fuzz_store::summarise(int64_t run) {
     // every query gives a name, how many programs have it, and the shortest of them: with MIN, SQLite takes the other
     // columns from the row that has the minimum
@@ -233,6 +251,16 @@ run_report fuzz_store::summarise(int64_t run) {
                              labels, "AND labels.origin_distance IS NOT NULL");
     if(result.origins.size() > 10) result.origins.resize(10);
     if(result.distances.size() > 10) result.distances.resize(10);
+
+    // in the order the points were first stored in
+    statement points(database, "SELECT point, SUM(hits > 0), COUNT(*) FROM coverage WHERE run = ? GROUP BY point ORDER BY MIN(rowid)");
+    points.bind(1, run);
+    while(points.step()) result.coverage.push_back({points.text(0), points.integer(1), points.integer(2), {}});
+    for(coverage_line &line : result.coverage){
+        statement missed(database, "SELECT bin FROM coverage WHERE run = ? AND point = ? AND hits = 0 ORDER BY rowid LIMIT 3");
+        missed.bind(1, run).bind(2, line.point);
+        while(missed.step()) line.missed.push_back(missed.text(0));
+    }
     return result;
 }
 
