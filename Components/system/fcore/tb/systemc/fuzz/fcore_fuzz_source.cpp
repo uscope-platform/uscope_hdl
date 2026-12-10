@@ -15,6 +15,7 @@
 
 #include "fcore_fuzz_source.hpp"
 
+#include <random>
 #include <bit>
 #include <optional>
 #include <stdexcept>
@@ -179,7 +180,9 @@ namespace {
 }
 
 struct fuzz_source::state {
-    std::optional<fcore::fuzzer> generator;
+    // a program is compiled for a number of channels, so there is a generator for each number that can be picked
+    std::vector<fcore::fuzzer> generators;
+    std::mt19937 picker;
 };
 
 fuzz_source::fuzz_source(const fuzz_settings &settings) : fuzzer_state(std::make_unique<state>()) {
@@ -191,18 +194,26 @@ fuzz_source::fuzz_source(const fuzz_settings &settings) : fuzzer_state(std::make
     config.active_regs = static_cast<uint8_t>(settings.active_registers);
     config.min_inputs = static_cast<uint8_t>(settings.min_inputs);
     config.max_inputs = static_cast<uint8_t>(settings.max_inputs);
-    config.n_channels = static_cast<uint8_t>(settings.channels);
     if(settings.quiet) spdlog::set_level(spdlog::level::off);
-    auto created = fcore::fuzzer::create(config);
-    if(!created) throw std::runtime_error(created.error().what());
-    fuzzer_state->generator.emplace(std::move(created).value());
+    const uint32_t first = settings.channels == 0 ? 1 : settings.channels;
+    const uint32_t last = settings.channels == 0 ? settings.max_channels : settings.channels;
+    for(uint32_t channels = first; channels <= last; channels++){
+        config.n_channels = static_cast<uint8_t>(channels);
+        // each one makes programs of its own, with seeds far from the ones the jobs of a run have
+        config.rng_seed = settings.seed + (channels - first) * 1000003;
+        auto created = fcore::fuzzer::create(config);
+        if(!created) throw std::runtime_error(created.error().what());
+        fuzzer_state->generators.push_back(std::move(created).value());
+    }
+    fuzzer_state->picker.seed(settings.seed);
 }
 
 fuzz_source::~fuzz_source() = default;
 
 fuzz_case fuzz_source::next() {
     fuzz_case result;
-    const fuzzing_package package = fuzzer_state->generator->generate_binary();
+    const size_t picked = fuzzer_state->picker() % fuzzer_state->generators.size();
+    const fuzzing_package package = fuzzer_state->generators[picked].generate_binary();
     result.image = package.binary;
     result.inputs = inputs_of(package);
     result.reference = package.reference;

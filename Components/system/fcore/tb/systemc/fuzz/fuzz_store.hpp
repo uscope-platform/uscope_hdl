@@ -19,17 +19,21 @@
 // The SQLite database of the fuzzing runs: every run, and the programs of a run that did not pass, with what is needed to
 // look at them again, so that a program can be inspected and run again on its own
 //
-//     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version
-//     programs     id, run, number, outcome, cycles, image, expected, reference
-//     inputs       program, register, value
-//     differences  program, register, core, emulator
-//     divergences  program, instruction, opcode, text, register, core, emulator, operands
+//     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels
+//     programs     id, run, number, outcome, cycles, image, expected, reference, channels
+//     inputs       program, register, value, channel
+//     differences  program, register, core, emulator, channel
+//     divergences  program, instruction, opcode, text, register, core, emulator, operands, channel
 //     labels       program, cause, origin_opcode, origin_distance
 //     coverage     run, point, bin, hits
 //
-// coverage has every bin of fuzz_coverage.hpp for each run, with how many times its programs hit it.
+// coverage has every bin of fuzz_coverage.hpp for each run, with how many times its programs hit it. A run that picks
+// the channels of each program has 0 as its channels, and its coverage points apart for each number of them.
+// The report adds them up.
 //
-// The image and the expected registers are blobs of 32 bit words in the order of the machine. outcome is passed,
+// The image and the expected registers are blobs of 32 bit words in the order of the machine, the expected registers
+// of one channel after the other. A database from before the channels gets their columns when it is opened, with one
+// channel for what is already in it. outcome is passed,
 // diverged, hang, fault or emulator_error. A divergence is the first instruction, in program order, whose result differs
 // between the core and the emulator: its index in the program (NULL when no instruction of the program writes the
 // register), what the core and the emulator wrote (NULL for one that did not), and its operands in the emulator. Its
@@ -78,6 +82,7 @@ struct fuzz_run_info {
     uint32_t max_size;
     std::string hdl_version;
     std::string toolchain_version;
+    uint32_t channels;
 };
 
 /// A line of a report: how many programs of a run are of a kind, and the shortest of them to look at
@@ -99,6 +104,8 @@ struct coverage_line {
 struct run_report {
     /// by outcome
     std::vector<report_line> outcomes;
+    /// by the number of channels
+    std::vector<report_line> channels;
     /// by the opcode of the first instruction that diverges, the most frequent first
     std::vector<report_line> opcodes;
     /// by the cause of the divergence
@@ -146,6 +153,8 @@ public:
 
 private:
     void execute(const std::string &sql);
+    // adds a column to a table that does not have it
+    void add_column(const std::string &table, const std::string &column, const std::string &type);
     [[noreturn]] void fail(const std::string &what);
 
     sqlite3 *database = nullptr;

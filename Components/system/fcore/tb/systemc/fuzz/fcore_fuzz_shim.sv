@@ -183,6 +183,8 @@ module fcore_fuzz_shim (
     fCore #(
         .INIT_FILE(""),
         .DMA_BASE_ADDRESS(0),
+        // max_channels of the testbench
+        .MAX_CHANNELS(12),
         .FP_IMPLEMENTATION("RTL"),
         .ENABLE_DEBUG_INTERFACE("TRUE"),
         .RECIPROCAL_PRESENT(1),

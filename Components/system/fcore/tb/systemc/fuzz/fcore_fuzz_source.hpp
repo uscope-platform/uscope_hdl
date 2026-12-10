@@ -33,8 +33,10 @@ struct fuzz_settings {
     uint32_t active_registers = 9;
     uint32_t min_inputs = 1;
     uint32_t max_inputs = 5;
-    /// how many channels the core runs each program on
+    /// how many channels the core runs each program on, 0 for a number picked for each one, up to max_channels
     uint32_t channels = 1;
+    /// the channels the core is built for, MAX_CHANNELS of the shim
+    uint32_t max_channels = 12;
     /// the log of the toolchain is off
     bool quiet = false;
 };

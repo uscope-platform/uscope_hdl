@@ -22,6 +22,9 @@
 
 namespace {
 
+    // the registers of a channel in the register file
+    constexpr uint32_t registers = 64;
+
     // a prepared statement, finalized when it goes out of scope
     class statement {
     public:
@@ -92,7 +95,8 @@ fuzz_store::fuzz_store(const std::string &path) {
             max_size INTEGER,
             failed INTEGER,
             hdl_version TEXT,
-            toolchain_version TEXT
+            toolchain_version TEXT,
+            channels INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS programs(
             id INTEGER PRIMARY KEY,
@@ -102,18 +106,21 @@ fuzz_store::fuzz_store(const std::string &path) {
             cycles INTEGER,
             image BLOB,
             expected BLOB,
-            reference TEXT
+            reference TEXT,
+            channels INTEGER
         );
         CREATE TABLE IF NOT EXISTS inputs(
             program INTEGER REFERENCES programs(id),
             register INTEGER,
-            value INTEGER
+            value INTEGER,
+            channel INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS differences(
             program INTEGER REFERENCES programs(id),
             register INTEGER,
             core INTEGER,
-            emulator INTEGER
+            emulator INTEGER,
+            channel INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS divergences(
             program INTEGER REFERENCES programs(id),
@@ -123,7 +130,8 @@ fuzz_store::fuzz_store(const std::string &path) {
             register INTEGER,
             core INTEGER,
             emulator INTEGER,
-            operands TEXT
+            operands TEXT,
+            channel INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS labels(
             program INTEGER REFERENCES programs(id),
@@ -139,6 +147,23 @@ fuzz_store::fuzz_store(const std::string &path) {
             UNIQUE(run, point, bin)
         );
     )");
+    // the tables of an older database are left as they were by the statements above
+    execute("BEGIN IMMEDIATE");
+    add_column("runs", "channels", "INTEGER NOT NULL DEFAULT 1");
+    add_column("programs", "channels", "INTEGER");
+    add_column("inputs", "channel", "INTEGER NOT NULL DEFAULT 0");
+    add_column("differences", "channel", "INTEGER NOT NULL DEFAULT 0");
+    add_column("divergences", "channel", "INTEGER NOT NULL DEFAULT 0");
+    execute("COMMIT");
+}
+
+void fuzz_store::add_column(const std::string &table, const std::string &column, const std::string &type) {
+    {
+        statement select(database, "SELECT 1 FROM pragma_table_info(?) WHERE name = ?");
+        select.bind(1, table).bind(2, column);
+        if(select.step()) return;
+    }
+    execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type);
 }
 
 fuzz_store::~fuzz_store() {
@@ -159,10 +184,10 @@ void fuzz_store::fail(const std::string &what) {
 }
 
 int64_t fuzz_store::begin_run(const fuzz_run_info &info) {
-    statement insert(database, "INSERT INTO runs(seed, programs, min_size, max_size, failed, hdl_version, toolchain_version) "
-                               "VALUES(?, ?, ?, ?, 0, ?, ?)");
+    statement insert(database, "INSERT INTO runs(seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels) "
+                               "VALUES(?, ?, ?, ?, 0, ?, ?, ?)");
     insert.bind(1, info.seed).bind(2, info.programs).bind(3, info.min_size).bind(4, info.max_size)
-          .bind(5, info.hdl_version).bind(6, info.toolchain_version);
+          .bind(5, info.hdl_version).bind(6, info.toolchain_version).bind(7, info.channels);
     insert.step();
     return sqlite3_last_insert_rowid(database);
 }
@@ -178,28 +203,33 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
                                   const std::optional<program_divergence> &divergence) {
     // a program and its rows go in together
     execute("BEGIN IMMEDIATE");
-    statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference) VALUES(?, ?, ?, ?, ?, ?, ?)");
-    insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, program.expected.empty() ? std::vector<uint32_t>() : program.expected.front())
-          .bind(7, program.reference);
+    std::vector<uint32_t> expected;
+    for(const std::vector<uint32_t> &channel : program.expected) expected.insert(expected.end(), channel.begin(), channel.end());
+    statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference, channels) "
+                               "VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
+    insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, expected)
+          .bind(7, program.reference).bind(8, static_cast<int64_t>(program.inputs.size()));
     insert.step();
     const int64_t id = sqlite3_last_insert_rowid(database);
 
-    // only channel 0 is stored
-    for(const auto &[reg, value] : program.inputs.front()){
-        statement input(database, "INSERT INTO inputs(program, register, value) VALUES(?, ?, ?)");
-        input.bind(1, id).bind(2, reg).bind(3, value);
-        input.step();
+    for(size_t channel = 0; channel < program.inputs.size(); channel++){
+        for(const auto &[reg, value] : program.inputs[channel]){
+            statement input(database, "INSERT INTO inputs(program, register, value, channel) VALUES(?, ?, ?, ?)");
+            input.bind(1, id).bind(2, reg).bind(3, value).bind(4, static_cast<int64_t>(channel));
+            input.step();
+        }
     }
     for(const register_difference &difference : differences){
-        statement row(database, "INSERT INTO differences(program, register, core, emulator) VALUES(?, ?, ?, ?)");
-        row.bind(1, id).bind(2, difference.reg).bind(3, difference.core).bind(4, difference.emulator);
+        statement row(database, "INSERT INTO differences(program, register, core, emulator, channel) VALUES(?, ?, ?, ?, ?)");
+        row.bind(1, id).bind(2, difference.reg % registers).bind(3, difference.core).bind(4, difference.emulator)
+           .bind(5, difference.reg / registers);
         row.step();
     }
     if(divergence.has_value()) {
-        statement row(database, "INSERT INTO divergences(program, instruction, opcode, text, register, core, emulator, operands) "
-                                "VALUES(?, ?, ?, ?, ?, ?, ?, ?)");
-        row.bind(1, id).bind(3, divergence->opcode).bind(4, divergence->text).bind(5, divergence->reg).bind(6, divergence->core)
-           .bind(7, divergence->emulator).bind(8, divergence->operands);
+        statement row(database, "INSERT INTO divergences(program, instruction, opcode, text, register, core, emulator, operands, channel) "
+                                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        row.bind(1, id).bind(3, divergence->opcode).bind(4, divergence->text).bind(5, divergence->reg % registers).bind(6, divergence->core)
+           .bind(7, divergence->emulator).bind(8, divergence->operands).bind(9, divergence->reg / registers);
         if(divergence->instruction >= 0) row.bind(2, divergence->instruction);
         row.step();
 
@@ -243,6 +273,7 @@ run_report fuzz_store::summarise(int64_t run) {
 
     run_report result;
     result.outcomes = lines("programs.outcome", "", "");
+    result.channels = lines("COALESCE(programs.channels, 1) || ' channels'", "", "");
     result.opcodes = lines("COALESCE(NULLIF(divergences.opcode, ''), 'unknown')", divergences, "");
     result.causes = lines("labels.cause", labels, "");
     result.origins = lines("COALESCE(NULLIF(divergences.opcode, ''), 'unknown') || ' got ' || labels.origin_opcode",
@@ -253,12 +284,16 @@ run_report fuzz_store::summarise(int64_t run) {
     if(result.origins.size() > 10) result.origins.resize(10);
     if(result.distances.size() > 10) result.distances.resize(10);
 
-    // in the order the points were first stored in
-    statement points(database, "SELECT point, SUM(hits > 0), COUNT(*) FROM coverage WHERE run = ? GROUP BY point ORDER BY MIN(rowid)");
+    // in the order the points were first stored in. The numbers of channels of a point, which follow it after a comma,
+    // are added up, or the report of a run with all of them would be too long to read
+    statement points(database, "SELECT CASE WHEN instr(point, ', ') > 0 THEN substr(point, 1, instr(point, ', ') - 1) ELSE point END AS name, "
+                               "SUM(hits > 0), COUNT(*) FROM coverage WHERE run = ? GROUP BY name ORDER BY MIN(rowid)");
     points.bind(1, run);
     while(points.step()) result.coverage.push_back({points.text(0), points.integer(1), points.integer(2), {}});
     for(coverage_line &line : result.coverage){
-        statement missed(database, "SELECT bin FROM coverage WHERE run = ? AND point = ? AND hits = 0 ORDER BY rowid LIMIT 3");
+        statement missed(database, "SELECT CASE WHEN point = ?2 THEN bin ELSE bin || ' (' || substr(point, length(?2) + 3) || ')' END "
+                                   "FROM coverage WHERE run = ?1 AND (point = ?2 OR substr(point, 1, length(?2) + 2) = ?2 || ', ') "
+                                   "AND hits = 0 ORDER BY rowid LIMIT 3");
         missed.bind(1, run).bind(2, line.point);
         while(missed.step()) line.missed.push_back(missed.text(0));
     }
@@ -267,7 +302,8 @@ run_report fuzz_store::summarise(int64_t run) {
 
 stored_program fuzz_store::load_program(int64_t id) {
     statement select(database, "SELECT programs.run, programs.number, runs.seed, programs.outcome, programs.image, programs.expected, "
-                               "programs.reference FROM programs JOIN runs ON runs.id = programs.run WHERE programs.id = ?");
+                               "programs.reference, COALESCE(programs.channels, runs.channels) FROM programs JOIN runs ON runs.id = programs.run "
+                               "WHERE programs.id = ?");
     select.bind(1, id);
     if(!select.step()) fail("there is no program " + std::to_string(id));
     stored_program result;
@@ -277,12 +313,21 @@ stored_program fuzz_store::load_program(int64_t id) {
     result.seed = static_cast<uint32_t>(select.integer(2));
     result.outcome = select.text(3);
     result.program.image = select.words(4);
-    result.program.expected = {select.words(5)};
-    result.program.inputs.resize(1);
     result.program.reference = select.text(6);
+    const size_t channels = static_cast<size_t>(select.integer(7));
+    const std::vector<uint32_t> expected = select.words(5);
+    const size_t per_channel = expected.size() / channels;
+    for(size_t channel = 0; channel < channels; channel++){
+        const auto start = expected.begin() + static_cast<std::ptrdiff_t>(channel * per_channel);
+        result.program.expected.emplace_back(start, start + static_cast<std::ptrdiff_t>(per_channel));
+    }
+    result.program.inputs.resize(channels);
 
-    statement inputs(database, "SELECT register, value FROM inputs WHERE program = ?");
+    statement inputs(database, "SELECT register, value, channel FROM inputs WHERE program = ?");
     inputs.bind(1, id);
-    while(inputs.step()) result.program.inputs[0][static_cast<uint32_t>(inputs.integer(0))] = static_cast<uint32_t>(inputs.integer(1));
+    while(inputs.step()) {
+        result.program.inputs.at(static_cast<size_t>(inputs.integer(2)))[static_cast<uint32_t>(inputs.integer(0))] =
+            static_cast<uint32_t>(inputs.integer(1));
+    }
     return result;
 }

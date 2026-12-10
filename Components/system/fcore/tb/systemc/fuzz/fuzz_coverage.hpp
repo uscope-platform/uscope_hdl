@@ -17,17 +17,21 @@
 #define FCORE_FUZZ_COVERAGE_HPP
 
 // Which situations of the pipeline the programs of a run have put the core in. The cycle each instruction is issued in
-// follows from the program (one each, two for ldc with its constant), and the one its result is written in from the
-// latency of its unit
+// follows from the program, and the one its result is written in from the latency of its unit. An instruction takes a
+// cycle for each channel, one channel after the other, and an ldc with a single channel takes two, with its constant
 //
-//     following             an opcode issued 1 to 9 cycles after another, for every pair
-//     reading a result      an instruction reading the result of another as soon as it can, at most a cycle later
+//     following             an opcode 1 to 9 instructions after another, for every pair. With a single channel it is
+//                           counted in cycles
+//     reading a result      an instruction reading the result of another as soon as it can, at most an instruction later
 //     overwriting           an instruction issued while another is still going to write the same register
-//     writes back to back   results of two instructions written in consecutive cycles
+//     writes back to back   the results of two instructions written one right after the other
 //
 // The cases no program of the fuzzer can have are left out:
-//   - the toolchain never lets two results be written in the same cycle, and nothing is issued in the second cycle of ldc
-//   - the result of an ldc is written before the next instruction is issued, so it can not be overwritten while on its way
+//   - the toolchain never lets two results be written in the same cycle, and with a single channel nothing is issued in
+//     the second cycle of ldc
+//   - an instruction only writes a register after the one that is already going to, so with more channels, which put more
+//     cycles between instructions, the short units are done before anything can overwrite them
+//   - with a single channel the result of an ldc is written before the next instruction is issued
 //   - csel and bset read the register they write (the fuzzer always makes csel do so), so they wait for whatever is
 //     going to write it. Not for a bset: the toolchain does not stall for the register it writes
 
@@ -46,8 +50,8 @@ struct coverage_bin {
 
 class fuzz_coverage {
 public:
-    /// The opcodes that are covered and their latencies in cycles
-    explicit fuzz_coverage(const std::vector<std::pair<std::string, int>> &opcodes);
+    /// The opcodes that are covered and their latencies in cycles, and the channels the programs run on
+    fuzz_coverage(const std::vector<std::pair<std::string, int>> &opcodes, int channels);
 
     /// A program that has run
     void add(const std::vector<fuzz_instruction> &program);
@@ -63,6 +67,7 @@ private:
 
     std::vector<coverage_bin> all_bins;
     std::vector<bool> reachable;
+    int channels;
     std::map<std::string, size_t> indices;
     std::vector<int> latencies;
     // the index of the first bin of each point, which are laid out by the two opcodes

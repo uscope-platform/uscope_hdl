@@ -21,7 +21,8 @@
 // For each program the core is told how many channels to run, the registers of each channel are cleared and given the
 // inputs through the debug interface, the image is loaded through the AXI port of the instruction store, the core is run,
 // and the registers are read back. --channels=<n> runs every program on n channels, 1 by default, each with its own
-// inputs. The database only keeps the inputs of channel 0, so a program found with more channels is replayed with one.
+// inputs, and --channels=random picks the number for each program. A stored program is replayed with the channels it ran
+// on.
 //
 // Every run is recorded in a SQLite database, --db=<file> (fuzz.sqlite by default), with the programs that did not pass,
 // or all of them with --store-all: their outcome, image, inputs, expected registers and the registers that differ. A
@@ -65,6 +66,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -128,7 +130,7 @@ private:
         settings.seed = static_cast<uint32_t>(opts.get_integer("seed", 1));
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
         settings.max_program_size = static_cast<uint32_t>(opts.get_integer("max-size", settings.max_program_size));
-        settings.channels = static_cast<uint32_t>(opts.get_integer("channels", 1));
+        settings.channels = opts.get("channels", "1") == "random" ? 0 : static_cast<uint32_t>(opts.get_integer("channels", 1));
         settings.quiet = !verbose;
         if(!verbose) {
             // the errors are counted but none is printed
@@ -136,7 +138,7 @@ private:
             Verilated::assertOn(false);
         }
         // a program can not hang the test for more than its own limit
-        timeout = sc_time(static_cast<double>(n_programs) * 200, SC_US);
+        timeout = sc_time(static_cast<double>(n_programs) * 500, SC_US);
     }
 
 public:
@@ -152,8 +154,10 @@ public:
             return;
         }
 
-        if(settings.channels < 1 || settings.channels > max_channels) {
-            error(sctb::format("the core has from 1 to %u channels", max_channels));
+        // 0 is what random is turned into, it can not be asked for as a number
+        const bool random = opts.get("channels", "1") == "random";
+        if(!random && (settings.channels < 1 || settings.channels > settings.max_channels)) {
+            error(sctb::format("--channels is random, or from 1 to %u", settings.max_channels));
             end_test();
             return;
         }
@@ -175,10 +179,9 @@ public:
     }
 
 private:
-    // the registers of a channel, the ones of channel n starting at n times as many in the register file, the channels the
-    // core is built for, and the word address of the debug interface, the one after the instruction store
+    // the registers of a channel, the ones of channel n starting at n times as many in the register file, and the word
+    // address of the debug interface, the one after the instruction store
     static constexpr uint32_t registers = 64;
-    static constexpr uint32_t max_channels = 4;
     static constexpr uint32_t debug_base = 4096;
     static constexpr int64_t max_run_cycles = 10000;
 
@@ -225,7 +228,11 @@ private:
 
         std::vector<std::pair<std::string, int>> opcodes;
         for(const latency_probe &probe : fuzz_source::latency_probes()) opcodes.emplace_back(probe.opcode, probe.table_latency);
-        fuzz_coverage coverage(opcodes);
+        // what a program can cover depends on its channels, so each number of them is counted on its own
+        std::map<size_t, fuzz_coverage> coverage;
+        for(uint32_t n = 1; n <= settings.max_channels; n++){
+            if(settings.channels == 0 || settings.channels == n) coverage.emplace(n, fuzz_coverage(opcodes, static_cast<int>(n)));
+        }
 
         sctb::progress progress(n_programs, 10);
         int64_t failed = 0;
@@ -245,7 +252,7 @@ private:
             }
             const program_result result = run_program(program);
             tell_parent(result.outcome == "passed");
-            coverage.add(program.instructions);
+            coverage.at(program.inputs.size()).add(program.instructions);
             if(result.outcome != "passed") {
                 failed++;
                 // counted for the verdict, printed only when it is verbose
@@ -257,7 +264,11 @@ private:
                                                                settings.seed, static_cast<long long>(id)), program, result);
         }
         progress.finish();
-        store->add_coverage(run_id, coverage.bins());
+        for(const auto &[channels, covered] : coverage){
+            std::vector<coverage_bin> bins = covered.bins();
+            if(settings.channels == 0) for(coverage_bin &bin : bins) bin.point += sctb::format(", %zu ch", channels);
+            store->add_coverage(run_id, bins);
+        }
         store->finish_run(run_id, failed);
         if(!is_job) print_summary(run_id, failed);
     }
@@ -272,7 +283,7 @@ private:
 
     int64_t begin_run() {
         return store->begin_run({settings.seed, n_programs, settings.min_program_size, settings.max_program_size,
-                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION});
+                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION, settings.channels});
     }
 
     // the run is split over copies of this program, which are waited for, and then reported as a whole
@@ -299,7 +310,7 @@ private:
                 "--seed=" + std::to_string(settings.seed + i),
                 "--min-size=" + std::to_string(settings.min_program_size),
                 "--max-size=" + std::to_string(settings.max_program_size),
-                "--channels=" + std::to_string(settings.channels)
+                "--channels=" + (settings.channels == 0 ? std::string("random") : std::to_string(settings.channels))
             };
             if(opts.has("store-all")) command.push_back("--store-all");
             std::vector<char *> argv;
@@ -364,8 +375,9 @@ private:
         };
         const auto example = [](int64_t id) {return sctb::format("e.g. program %lld", static_cast<long long>(id));};
 
-        reporter.info(sctb::format("run %lld: %lld programs, seed %u, %u channels", static_cast<long long>(run_id), static_cast<long long>(n_programs),
-                                   settings.seed, settings.channels));
+        const std::string channels = settings.channels == 0 ? "random" : std::to_string(settings.channels);
+        reporter.info(sctb::format("run %lld: %lld programs, seed %u, %s channels", static_cast<long long>(run_id), static_cast<long long>(n_programs),
+                                   settings.seed, channels.c_str()));
         line("passed", n_programs - failed, "");
         for(const report_line &outcome : summary.outcomes) line(outcome.name, outcome.programs, example(outcome.example));
         const auto section = [&](const char *title, const std::vector<report_line> &lines) {
@@ -373,6 +385,7 @@ private:
             reporter.info(title);
             for(const report_line &entry : lines) line(entry.name, entry.programs, example(entry.example));
         };
+        if(settings.channels == 0) section("channels of the programs that did not pass:", summary.channels);
         section("first diverging instruction:", summary.opcodes);
         section("cause:", summary.causes);
         section("the core wrote the result of another instruction:", summary.origins);
@@ -440,7 +453,13 @@ private:
         reporter.info(sctb::format("program %lld: number %lld of run %lld, seed %u, stored as %s", static_cast<long long>(id),
                                    static_cast<long long>(stored.number), static_cast<long long>(stored.run), stored.seed, stored.outcome.c_str()));
         reporter.info("inputs:");
-        for(const auto &[reg, value] : stored.program.inputs.front()) reporter.info(sctb::format("    r%u = %s (%g)", reg, sctb::hex(value, 8).c_str(), as_float(value)));
+        const size_t channels = stored.program.inputs.size();
+        for(size_t channel = 0; channel < channels; channel++){
+            for(const auto &[reg, value] : stored.program.inputs[channel]){
+                const std::string name = register_name(static_cast<uint32_t>(channel) * registers + reg, channels);
+                reporter.info(sctb::format("    %s = %s (%g)", name.c_str(), sctb::hex(value, 8).c_str(), as_float(value)));
+            }
+        }
         reporter.info("program:\n" + fuzz_source::disassemble(stored.program.image));
     }
 
