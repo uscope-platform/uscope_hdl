@@ -74,6 +74,9 @@ module fCore_ControlUnit #(
 
     reg [PC_WIDTH-1: 0] pc_delay;
 
+    // core_stop only lasts one cycle, and the core can not be done while a result is being written, so it is remembered
+    reg stop_pending = 0;
+
     enum reg [2:0] {IDLE = 0,
                     WAIT_LOAD = 1,
                     RUN = 3,
@@ -92,6 +95,7 @@ module fCore_ControlUnit #(
                 efi_start <= 0;
                 done <= 0;
                 dma_enable <= 1;
+                stop_pending <= 0;
                 if(run || debug_if.start) begin
                     dma_enable <= 0;
                     state <= WAIT_LOAD;
@@ -121,9 +125,16 @@ module fCore_ControlUnit #(
                 if(channel_counter>program_size-1)begin
                     state <= FAULT;
                 end
-                if(core_stop & ~result_valid)begin
-                    done <= 1;
-                    state <= IDLE;
+                if(core_stop)begin
+                    stop_pending <= 1;
+                end
+                // nothing after the stop has to be executed while waiting
+                if(core_stop | stop_pending)begin
+                    decoder_enable <= 0;
+                    if(~result_valid)begin
+                        done <= 1;
+                        state <= IDLE;
+                    end
                 end
             end
             EFI_CALL:begin
