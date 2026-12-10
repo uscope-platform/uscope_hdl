@@ -30,7 +30,7 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
             for(int distance = 1; distance <= max_distance; distance++){
                 // each instruction writes a result for every channel, in as many cycles in a row
                 const bool same_cycle = std::abs(distance * channels + second_latency - first_latency) < channels;
-                const bool inside_ldc = channels == 1 && first == "ldc" && distance == 1;
+                const bool inside_ldc = channels <= 2 && first == "ldc" && distance == 1;
                 const std::string unit = channels == 1 ? " cycles after " : " instructions after ";
                 new_bin("following", second + " " + std::to_string(distance) + unit + first, !same_cycle && !inside_ldc);
             }
@@ -52,7 +52,7 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
                 const int gap = distance * channels + second_latency - first_latency;
                 if(first == "bset" ? std::abs(gap) >= channels : gap >= channels) fits = true;
             }
-            const bool written = channels == 1 && first == "ldc";
+            const bool written = channels <= 2 && first == "ldc";
             new_bin("overwriting", second + " overwrites " + first, fits && !written && !waits);
         }
     }
@@ -60,10 +60,10 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
     for(const auto &[first, first_latency] : opcodes){
         for(const auto &[second, second_latency] : opcodes){
             // the second result starts as many cycles later as there are channels, which takes the two instructions to be
-            // this many apart: a whole number, not none, and not the cycle ldc leaves empty
+            // this many apart: a whole number, not none, and not the one ldc leaves empty
             const int cycles = first_latency + channels - second_latency;
             const bool apart = cycles != 0 && cycles % channels == 0;
-            const bool inside_ldc = channels == 1 && first == "ldc" && cycles == 1;
+            const bool inside_ldc = channels <= 2 && first == "ldc" && cycles == channels;
             new_bin("writes back to back", second + " writes after " + first, apart && !inside_ldc);
         }
     }
@@ -131,7 +131,7 @@ void fuzz_coverage::add(const std::vector<fuzz_instruction> &program) {
             writes[current.written] = opcode;
         }
         instructions.push_back(current);
-        cycle += instruction.opcode == "ldc" && channels == 1 ? 2 : channels;
+        cycle += instruction.opcode == "ldc" && channels <= 2 ? 2 * channels : channels;
     }
 
     for(const auto &[written, opcode] : writes){

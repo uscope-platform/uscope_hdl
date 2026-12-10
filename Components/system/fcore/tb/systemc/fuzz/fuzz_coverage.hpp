@@ -18,7 +18,8 @@
 
 // Which situations of the pipeline the programs of a run have put the core in. The cycle each instruction is issued in
 // follows from the program, and the one its result is written in from the latency of its unit. An instruction takes a
-// cycle for each channel, one channel after the other, and an ldc with a single channel takes two, with its constant
+// cycle for each channel, one channel after the other, and an ldc with one or two channels takes twice as long, to get
+// past its constant
 //
 //     following             an opcode 1 to 9 instructions after another, for every pair. With a single channel it is
 //                           counted in cycles
@@ -27,11 +28,11 @@
 //     writes back to back   the results of two instructions written one right after the other
 //
 // The cases no program of the fuzzer can have are left out:
-//   - the toolchain never lets two results be written in the same cycle, and with a single channel nothing is issued in
-//     the second cycle of ldc
+//   - the toolchain never lets two results be written in the same cycle, and with one or two channels nothing is issued
+//     right after an ldc
 //   - an instruction only writes a register after the one that is already going to, so with more channels, which put more
 //     cycles between instructions, the short units are done before anything can overwrite them
-//   - with a single channel the result of an ldc is written before the next instruction is issued
+//   - with one or two channels the result of an ldc is written before the next instruction is issued
 //   - csel and bset read the register they write (the fuzzer always makes csel do so), so they wait for whatever is
 //     going to write it. Not for a bset: the toolchain does not stall for the register it writes
 
