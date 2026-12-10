@@ -77,7 +77,7 @@ namespace {
     fuzzing_package package_of(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs) {
         fuzzing_package package;
         package.binary = image;
-        for(const auto &[reg, value] : inputs) package.inputs[reg] = std::bit_cast<float>(value);
+        for(const auto &[reg, value] : inputs) package.inputs[reg] = {std::bit_cast<float>(value)};
         return package;
     }
 
@@ -85,7 +85,7 @@ namespace {
     // the results it writes to the registers, with the instruction each one comes from, in the order it writes them
     std::string trace(const fuzzing_package &package, fuzz_case &result) {
         std::vector<uint32_t> memory(registers, 0);
-        for(const auto &[reg, value] : package.inputs) memory[reg] = std::bit_cast<uint32_t>(value);
+        for(const auto &[reg, values] : package.inputs) memory[reg] = std::bit_cast<uint32_t>(values.front());
         result.emulator_writes.clear();
 
         auto record = [&](const fcore::debug_checkpoint &checkpoint) {
@@ -167,7 +167,7 @@ fuzz_case fuzz_source::next() {
     fuzz_case result;
     const fuzzing_package package = fuzzer_state->generator->generate_binary();
     result.image = package.binary;
-    for(const auto &[reg, value] : package.inputs) result.inputs[reg] = std::bit_cast<uint32_t>(value);
+    for(const auto &[reg, values] : package.inputs) result.inputs[reg] = std::bit_cast<uint32_t>(values.front());
     result.reference = package.reference;
     analyse_into(package, result);
     return result;
