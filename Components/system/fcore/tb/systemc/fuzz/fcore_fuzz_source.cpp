@@ -53,6 +53,11 @@ namespace {
                 if constexpr (std::is_same_v<type, fcore::register_instruction>) {
                     decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b()))};
                     decoded.destination = register_of(content.get_destination());
+                    // bset writes its first operand, and the register of its destination field is the bit it puts there
+                    if(content.get_opcode() == fcore::opcode_bset) {
+                        decoded.sources.push_back(static_cast<uint32_t>(decoded.destination));
+                        decoded.destination = static_cast<int>(decoded.sources[0]);
+                    }
                 } else if constexpr (std::is_same_v<type, fcore::ternary_instruction>) {
                     decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b())),
                                        static_cast<uint32_t>(register_of(content.get_operand_c()))};
