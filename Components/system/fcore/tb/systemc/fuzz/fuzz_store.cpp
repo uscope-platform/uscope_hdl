@@ -80,6 +80,8 @@ namespace {
 
 fuzz_store::fuzz_store(const std::string &path) {
     if(sqlite3_open(path.c_str(), &database) != SQLITE_OK) fail("can not open " + path);
+    // the jobs of a run write at the same time, one waits for the other instead of failing
+    sqlite3_busy_timeout(database, 60000);
     execute(R"(
         CREATE TABLE IF NOT EXISTS runs(
             id INTEGER PRIMARY KEY,
@@ -123,6 +125,12 @@ fuzz_store::fuzz_store(const std::string &path) {
             emulator INTEGER,
             operands TEXT
         );
+        CREATE TABLE IF NOT EXISTS labels(
+            program INTEGER REFERENCES programs(id),
+            cause TEXT,
+            origin_opcode TEXT,
+            origin_distance INTEGER
+        );
     )");
 }
 
@@ -153,7 +161,7 @@ int64_t fuzz_store::begin_run(const fuzz_run_info &info) {
 }
 
 void fuzz_store::finish_run(int64_t run, int64_t failed) {
-    statement update(database, "UPDATE runs SET failed = ? WHERE id = ?");
+    statement update(database, "UPDATE runs SET failed = failed + ? WHERE id = ?");
     update.bind(1, failed).bind(2, run);
     update.step();
 }
@@ -162,7 +170,7 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
                                   const std::vector<register_difference> &differences,
                                   const std::optional<program_divergence> &divergence) {
     // a program and its rows go in together
-    execute("BEGIN");
+    execute("BEGIN IMMEDIATE");
     statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference) VALUES(?, ?, ?, ?, ?, ?, ?)");
     insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, program.expected)
           .bind(7, program.reference);
@@ -186,9 +194,46 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
            .bind(7, divergence->emulator).bind(8, divergence->operands);
         if(divergence->instruction >= 0) row.bind(2, divergence->instruction);
         row.step();
+
+        // what is not bound is NULL
+        statement label(database, "INSERT INTO labels(program, cause, origin_opcode, origin_distance) VALUES(?, ?, ?, ?)");
+        label.bind(1, id).bind(2, divergence->cause);
+        if(!divergence->origin_opcode.empty()) label.bind(3, divergence->origin_opcode);
+        if(divergence->origin_distance.has_value()) label.bind(4, *divergence->origin_distance);
+        label.step();
     }
     execute("COMMIT");
     return id;
+}
+
+run_report fuzz_store::summarise(int64_t run) {
+    // every query gives a name, how many programs have it, and the shortest of them: with MIN, SQLite takes the other
+    // columns from the row that has the minimum
+    const auto lines = [&](const std::string &name, const std::string &table, const std::string &filter) {
+        const std::string sql = "SELECT " + name + " AS name, COUNT(*), programs.id, MIN(length(programs.image)) FROM programs " + table +
+                                " WHERE programs.run = ? AND programs.outcome != 'passed' " + filter +
+                                " GROUP BY name ORDER BY COUNT(*) DESC LIMIT 30";
+        statement select(database, sql.c_str());
+        select.bind(1, run);
+        std::vector<report_line> result;
+        while(select.step()) result.push_back({select.text(0), select.integer(1), select.integer(2)});
+        return result;
+    };
+    const std::string divergences = "JOIN divergences ON divergences.program = programs.id";
+    const std::string labels = "JOIN labels ON labels.program = programs.id";
+
+    run_report result;
+    result.outcomes = lines("programs.outcome", "", "");
+    result.opcodes = lines("COALESCE(NULLIF(divergences.opcode, ''), 'unknown')", divergences, "");
+    result.causes = lines("labels.cause", labels, "");
+    result.origins = lines("COALESCE(NULLIF(divergences.opcode, ''), 'unknown') || ' got ' || labels.origin_opcode",
+                           divergences + " " + labels, "AND labels.origin_opcode IS NOT NULL");
+    result.distances = lines("CASE WHEN labels.origin_distance > 0 THEN labels.origin_distance || ' before' "
+                             "ELSE -labels.origin_distance || ' after' END",
+                             labels, "AND labels.origin_distance IS NOT NULL");
+    if(result.origins.size() > 10) result.origins.resize(10);
+    if(result.distances.size() > 10) result.distances.resize(10);
+    return result;
 }
 
 stored_program fuzz_store::load_program(int64_t id) {

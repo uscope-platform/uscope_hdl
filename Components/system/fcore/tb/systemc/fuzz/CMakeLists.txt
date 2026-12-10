@@ -16,7 +16,7 @@
 # Built by the CMakeLists.txt at the root of the repository with FCORE_FUZZING, which also builds the fCore toolchain:
 #   cmake -S <repository> -B build -DFCORE_FUZZING=ON
 #   cmake --build build --target fcore_fuzz && ./build/fcore_fuzz [programs] [--seed=<n>] [--min-size=<n>] [--max-size=<n>]
-#       [--db=<file>] [--store-all] [--silent] [--replay=<program id> [--save-fst]] [--disassemble=<program id>] [--latencies]
+#       [--jobs=<n>] [--db=<file>] [--store-all] [--verbose] [--replay=<program id> [--save-fst]] [--disassemble=<program id>] [--latencies]
 
 include(${CMAKE_CURRENT_LIST_DIR}/../fcore_rtl.cmake)
 

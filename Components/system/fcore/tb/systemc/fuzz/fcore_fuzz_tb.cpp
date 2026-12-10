@@ -37,10 +37,27 @@
 // that one side makes and the other does not, is the one of the instruction of the emulator's write. A replay prints
 // the writes of both, in order.
 //
-// --silent prints only a line every 50 programs and the summary: the programs that do not pass are still counted, which
-// fails the test, and stored, but not printed, and the log of the toolchain and the assertions of the RTL are off.
+// Each divergence is given a cause: a write one side does not make, one of the known differences in how numbers are
+// handled (NaNs, signed zeros, comparisons of negative numbers), or else a wrong value. A wrong value that is the result
+// of another instruction of the program is traced back to it.
+//
+// --jobs=<n> splits a run over n processes, as a simulation only uses one core. Each runs its share of the programs with
+// its own seed, the seed of the run plus the number of the job, and they all record into the same run of the database,
+// which is reported once they are done. The output of a job goes to <database>.job<n>.log, kept only if the job breaks.
+//
+// A run prints its progress and ends with a report: the programs that did not pass, by outcome, by the opcode of the
+// first instruction that diverges, by cause, and by where the wrong values come from, each with the shortest program to
+// replay. --verbose also prints each of those programs as it
+// is found, with the log of the toolchain and the assertions of the RTL, which are off otherwise.
 
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -53,9 +70,11 @@
 #include "fuzz_store.hpp"
 #include "sctb/testbench.hpp"
 
+extern char **environ;
+
 class fcore_fuzz_tb : public sctb::testbench<Vfcore_fuzz_shim> {
 public:
-    fcore_fuzz_tb(int argc, char *argv[]) : fcore_fuzz_tb(arguments(argc, argv)) {}
+    fcore_fuzz_tb(int argc, char *argv[]) : fcore_fuzz_tb(arguments(argc, argv)) {executable = argv[0];}
 
 private:
     // --save-fst with --replay=<id> is --trace=program_<id>.fst for the bench, which sets the waveform up from it
@@ -102,8 +121,8 @@ private:
         settings.seed = static_cast<uint32_t>(opts.get_integer("seed", 1));
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
         settings.max_program_size = static_cast<uint32_t>(opts.get_integer("max-size", settings.max_program_size));
-        settings.quiet = silent;
-        if(silent) {
+        settings.quiet = !verbose;
+        if(!verbose) {
             // the errors are counted but none is printed
             sctb::reporter::instance().set_max_printed_errors(-1);
             Verilated::assertOn(false);
@@ -133,6 +152,8 @@ public:
             print_program(disassemble);
         } else if(replay != 0) {
             replay_program(replay);
+        } else if(jobs > 1 && !is_job) {
+            fuzz_in_parallel();
         } else {
             fuzz();
         }
@@ -144,8 +165,6 @@ private:
     static constexpr uint32_t registers = 64;
     static constexpr uint32_t debug_base = 4096;
     static constexpr int64_t max_run_cycles = 10000;
-    // the programs between two lines of --silent
-    static constexpr int64_t silent_step = 50;
 
     /// What happened to a program on the core
     struct program_result {
@@ -183,44 +202,158 @@ private:
             error(sctb::format("the fuzzer refused the settings: %s", failure.what()));
             return;
         }
-        const int64_t run_id = store->begin_run({settings.seed, n_programs, settings.min_program_size, settings.max_program_size,
-                                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION});
+        // a job adds its programs to the run of the process that started it, numbered after the ones of the jobs before
+        const int64_t run_id = is_job ? opts.get_integer("run", 0) : begin_run();
+        const int64_t first = opts.get_integer("first", 0);
         const bool store_all = opts.has("store-all");
 
-        sctb::progress progress(n_programs);
+        sctb::progress progress(n_programs, 10);
         int64_t failed = 0;
         for(int64_t index = 0; index < n_programs; index++){
-            if(silent) {
-                if(index > 0 && index % silent_step == 0) {
-                    sctb::reporter::instance().info(sctb::format("%lld of %lld programs, %lld did not pass", static_cast<long long>(index),
-                                                                 static_cast<long long>(n_programs), static_cast<long long>(failed)));
-                }
-            } else {
-                progress.update(index);
-            }
+            progress.update(index);
             const fuzz_case program = source->next();
             if(!program.error.empty()) {
-                const int64_t id = store->store_program(run_id, index, "emulator_error", 0, program, {}, std::nullopt);
-                error(sctb::format("[program %lld] the emulator failed: %s, stored as program %lld", static_cast<long long>(index),
-                                   program.error.c_str(), static_cast<long long>(id)));
+                const int64_t id = store->store_program(run_id, first + index, "emulator_error", 0, program, {}, std::nullopt);
+                // the programs that fail do not make a job fail, they are counted by the process that started it
+                const std::string message = sctb::format("[program %lld] the emulator failed: %s, stored as program %lld",
+                                                         static_cast<long long>(first + index), program.error.c_str(), static_cast<long long>(id));
+                if(is_job) sctb::reporter::instance().info(message);
+                else error(message);
                 failed++;
+                tell_parent(false);
                 continue;
             }
             const program_result result = run_program(program);
+            tell_parent(result.outcome == "passed");
             if(result.outcome != "passed") {
                 failed++;
-                // counted for the verdict, printed only when it is not silent
-                if(silent) error(result.outcome);
+                // counted for the verdict, printed only when it is verbose
+                if(!verbose && !is_job) error(result.outcome);
             }
             if(result.outcome == "passed" && !store_all) continue;
-            const int64_t id = store->store_program(run_id, index, result.outcome, result.cycles, program, result.differences, result.divergence);
-            if(result.outcome != "passed" && !silent) report(sctb::format("[program %lld] seed %u, stored as program %lld", static_cast<long long>(index),
+            const int64_t id = store->store_program(run_id, first + index, result.outcome, result.cycles, program, result.differences, result.divergence);
+            if(result.outcome != "passed" && verbose) report(sctb::format("[program %lld] seed %u, stored as program %lld", static_cast<long long>(index),
                                                                settings.seed, static_cast<long long>(id)), program, result);
         }
-        if(!silent) progress.finish();
+        progress.finish();
         store->finish_run(run_id, failed);
-        sctb::reporter::instance().info(sctb::format("run %lld: %lld programs, seed %u, %lld did not pass", static_cast<long long>(run_id),
-                                                     static_cast<long long>(n_programs), settings.seed, static_cast<long long>(failed)));
+        if(!is_job) print_summary(run_id, failed);
+    }
+
+    // a job sends a character for every program it is done with, which the process that started it counts
+    void tell_parent(bool passed) {
+        if(parent_pipe < 0) return;
+        const char outcome = passed ? '.' : 'F';
+        // only the progress is lost if it fails
+        if(write(parent_pipe, &outcome, 1) != 1) return;
+    }
+
+    int64_t begin_run() {
+        return store->begin_run({settings.seed, n_programs, settings.min_program_size, settings.max_program_size,
+                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION});
+    }
+
+    // the run is split over copies of this program, which are waited for, and then reported as a whole
+    void fuzz_in_parallel() {
+        auto &reporter = sctb::reporter::instance();
+        const int64_t run_id = begin_run();
+        const std::string database = opts.get("db", "fuzz.sqlite");
+        int outcomes[2];
+        if(pipe(outcomes) != 0) {
+            error(sctb::format("no pipe for the jobs: %s", std::strerror(errno)));
+            return;
+        }
+
+        struct job {pid_t process; std::string log; int64_t programs;};
+        std::vector<job> started;
+        int64_t first = 0;
+        for(int64_t i = 0; i < jobs; i++){
+            const int64_t programs = n_programs / jobs + (i < n_programs % jobs ? 1 : 0);
+            if(programs == 0) continue;
+            std::vector<std::string> command = {
+                executable, std::to_string(programs), "--db=" + database,
+                "--run=" + std::to_string(run_id), "--first=" + std::to_string(first),
+                "--progress-fd=" + std::to_string(outcomes[1]),
+                "--seed=" + std::to_string(settings.seed + i),
+                "--min-size=" + std::to_string(settings.min_program_size),
+                "--max-size=" + std::to_string(settings.max_program_size)
+            };
+            if(opts.has("store-all")) command.push_back("--store-all");
+            std::vector<char *> argv;
+            for(std::string &argument : command) argv.push_back(argument.data());
+            argv.push_back(nullptr);
+
+            const std::string log = database + ".job" + std::to_string(i) + ".log";
+            posix_spawn_file_actions_t output;
+            posix_spawn_file_actions_init(&output);
+            posix_spawn_file_actions_addclose(&output, outcomes[0]);
+            posix_spawn_file_actions_addopen(&output, STDOUT_FILENO, log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            posix_spawn_file_actions_adddup2(&output, STDOUT_FILENO, STDERR_FILENO);
+            pid_t process;
+            const int status = posix_spawnp(&process, executable.c_str(), &output, nullptr, argv.data(), environ);
+            posix_spawn_file_actions_destroy(&output);
+            if(status != 0) error(sctb::format("job %lld could not be started: %s", static_cast<long long>(i), std::strerror(status)));
+            else started.push_back({process, log, programs});
+            first += programs;
+        }
+
+        reporter.info(sctb::format("running %lld programs in %zu jobs", static_cast<long long>(n_programs), started.size()));
+        // the pipe ends when the last job closes it
+        close(outcomes[1]);
+        sctb::progress progress(n_programs, 10);
+        int64_t received = 0;
+        char buffer[256];
+        for(ssize_t count; (count = read(outcomes[0], buffer, sizeof(buffer))) > 0;){
+            for(ssize_t i = 0; i < count; i++){
+                // counted for the verdict
+                if(buffer[i] == 'F') error("diverged");
+                progress.update(++received);
+            }
+        }
+        close(outcomes[0]);
+
+        int64_t done = 0;
+        for(const job &running : started){
+            int status = 0;
+            if(waitpid(running.process, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+                error("a job did not finish its programs, see " + running.log);
+                continue;
+            }
+            std::remove(running.log.c_str());
+            done += running.programs;
+        }
+        // the report would count the programs that never ran as passed
+        if(done != n_programs) return;
+        progress.finish();
+
+        int64_t failed = 0;
+        for(const report_line &outcome : store->summarise(run_id).outcomes) failed += outcome.programs;
+        print_summary(run_id, failed);
+    }
+
+    // the report at the end of a run, from what is in the database
+    void print_summary(int64_t run_id, int64_t failed) {
+        auto &reporter = sctb::reporter::instance();
+        const run_report summary = store->summarise(run_id);
+        const auto line = [&](const std::string &name, int64_t programs, const std::string &example) {
+            reporter.info(sctb::format("    %-20s %8lld  %5.1f%%  %s", name.c_str(), static_cast<long long>(programs),
+                                       100.0 * static_cast<double>(programs) / static_cast<double>(n_programs), example.c_str()));
+        };
+        const auto example = [](int64_t id) {return sctb::format("e.g. program %lld", static_cast<long long>(id));};
+
+        reporter.info(sctb::format("run %lld: %lld programs, seed %u", static_cast<long long>(run_id), static_cast<long long>(n_programs), settings.seed));
+        line("passed", n_programs - failed, "");
+        for(const report_line &outcome : summary.outcomes) line(outcome.name, outcome.programs, example(outcome.example));
+        const auto section = [&](const char *title, const std::vector<report_line> &lines) {
+            if(lines.empty()) return;
+            reporter.info(title);
+            for(const report_line &entry : lines) line(entry.name, entry.programs, example(entry.example));
+        };
+        section("first diverging instruction:", summary.opcodes);
+        section("cause:", summary.causes);
+        section("the core wrote the result of another instruction:", summary.origins);
+        section("how far that instruction is, in instructions:", summary.distances);
+        reporter.info("database: " + opts.get("db", "fuzz.sqlite"));
     }
 
     // For each opcode, the cycles from the one the decoder hands it to the ALU to the one its result is written
@@ -405,7 +538,59 @@ private:
                                                 as_float(source_value));
             }
         }
+        if(first.has_value()) {
+            first->cause = cause_of(*first, program);
+            find_origin(*first, program);
+        }
         return first;
+    }
+
+    static bool is_nan(uint32_t bits) {return (bits & 0x7fffffff) > 0x7f800000;}
+
+    static std::string cause_of(const program_divergence &divergence, const fuzz_case &program) {
+        if(!divergence.core.has_value()) return "dropped write";
+        if(!divergence.emulator.has_value()) return "extra write";
+        const std::string &opcode = divergence.opcode;
+        std::vector<uint32_t> operands;
+        if(divergence.instruction >= 0 && static_cast<size_t>(divergence.instruction) < program.instructions.size()) {
+            operands = program.instructions[divergence.instruction].source_values;
+        }
+
+        const bool saturation = opcode == "satp" || opcode == "satn";
+        const bool ordering = opcode == "bgt" || opcode == "ble";
+        const bool arithmetic = opcode == "add" || opcode == "sub" || opcode == "mul" || opcode == "rec";
+        // the other instructions work on bits, a NaN means nothing to them
+        if(arithmetic || saturation || ordering || opcode == "fti") {
+            if((arithmetic || saturation) && is_nan(*divergence.core) && is_nan(*divergence.emulator)) return "NaN bits";
+            for(uint32_t operand : operands) if(is_nan(operand)) return "NaN operand";
+        }
+        if(operands.size() >= 2) {
+            if(ordering && (operands[0] >> 31) && (operands[1] >> 31)) return "negative compare";
+            if(saturation && (operands[0] & 0x7fffffff) == 0 && (operands[1] & 0x7fffffff) == 0) return "signed zero";
+        }
+        return "wrong value";
+    }
+
+    // the instruction closest to the diverging one whose result is the value the core wrote
+    static void find_origin(program_divergence &divergence, const fuzz_case &program) {
+        if(divergence.cause != "wrong value" && divergence.cause != "extra write") return;
+        const uint32_t value = *divergence.core;
+        // too many instructions give these for one of them to be the origin
+        for(uint32_t common : {0x00000000u, 0x00000001u, 0x80000000u, 0xffffffffu, 0x7f800000u, 0xff800000u, 0x7fc00000u}){
+            if(value == common) return;
+        }
+        int64_t closest = INT64_MAX;
+        for(const fuzz_writeback &write : program.emulator_writes){
+            if(write.value != value || write.instruction >= program.instructions.size()) continue;
+            if(static_cast<int64_t>(write.instruction) == divergence.instruction) continue;
+            // an extra write has no instruction to measure from, the first match is taken
+            const int64_t distance = divergence.instruction < 0 ? 0 : divergence.instruction - static_cast<int64_t>(write.instruction);
+            const int64_t magnitude = distance < 0 ? -distance : distance;
+            if(magnitude >= closest) continue;
+            closest = magnitude;
+            divergence.origin_opcode = program.instructions[write.instruction].opcode;
+            if(divergence.instruction >= 0) divergence.origin_distance = distance;
+        }
     }
 
     // the writes of the core and of the emulator, in order, for a replay
@@ -448,6 +633,15 @@ private:
             }
             reporter.info(sctb::format("        r%u: the core wrote %s, the emulator %s", divergence.reg, value_text(divergence.core).c_str(),
                                        value_text(divergence.emulator).c_str()));
+            reporter.info("        cause: " + divergence.cause);
+            if(!divergence.origin_opcode.empty()) {
+                std::string origin = "        the value of the core is the result of a " + divergence.origin_opcode;
+                if(divergence.origin_distance.has_value()) {
+                    const long long distance = *divergence.origin_distance;
+                    origin += sctb::format(" %lld instructions %s", distance < 0 ? -distance : distance, distance < 0 ? "later" : "earlier");
+                }
+                reporter.info(origin);
+            }
         }
         reporter.info("    the program:\n" + without_empty_lines(program.reference));
         reporter.info("    the image:\n" + image_text(program.image));
@@ -480,7 +674,12 @@ private:
     std::unique_ptr<fuzz_source> source;
     std::unique_ptr<fuzz_store> store;
     const int64_t n_programs = vectors(100);
-    const bool silent = opts.has("silent");
+    const bool verbose = opts.has("verbose");
+    const int64_t jobs = opts.get_integer("jobs", 1);
+    // started by a run with --jobs to do a share of it
+    const bool is_job = opts.has("run");
+    const int parent_pipe = static_cast<int>(opts.get_integer("progress-fd", -1));
+    std::string executable;
 
     // the AXI port of the instruction store, which also reaches the registers through the debug interface
     sctb::axi_driver programmer{*this, "axi"};

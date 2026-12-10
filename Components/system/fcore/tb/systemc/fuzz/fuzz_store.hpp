@@ -24,11 +24,14 @@
 //     inputs       program, register, value
 //     differences  program, register, core, emulator
 //     divergences  program, instruction, opcode, text, register, core, emulator, operands
+//     labels       program, cause, origin_opcode, origin_distance
 //
 // The image and the expected registers are blobs of 32 bit words in the order of the machine. outcome is passed,
 // diverged, hang, fault or emulator_error. A divergence is the first instruction, in program order, whose result differs
 // between the core and the emulator: its index in the program (NULL when no instruction of the program writes the
-// register), what the core and the emulator wrote (NULL for one that did not), and its operands in the emulator
+// register), what the core and the emulator wrote (NULL for one that did not), and its operands in the emulator. Its
+// label is the kind of the divergence, and, when the value the core wrote is the result of another instruction of the
+// program, the opcode of that one and how many instructions it comes before (negative when it comes after)
 
 #include <cstdint>
 #include <map>
@@ -57,6 +60,10 @@ struct program_divergence {
     std::optional<uint32_t> core;
     std::optional<uint32_t> emulator;
     std::string operands;
+    std::string cause;
+    /// empty when the value of the core is not the result of another instruction
+    std::string origin_opcode;
+    std::optional<int64_t> origin_distance;
 };
 
 struct fuzz_run_info {
@@ -66,6 +73,27 @@ struct fuzz_run_info {
     uint32_t max_size;
     std::string hdl_version;
     std::string toolchain_version;
+};
+
+/// A line of a report: how many programs of a run are of a kind, and the shortest of them to look at
+struct report_line {
+    std::string name;
+    int64_t programs;
+    int64_t example;
+};
+
+/// The programs of a run that did not pass, grouped
+struct run_report {
+    /// by outcome
+    std::vector<report_line> outcomes;
+    /// by the opcode of the first instruction that diverges, the most frequent first
+    std::vector<report_line> opcodes;
+    /// by the cause of the divergence
+    std::vector<report_line> causes;
+    /// of the ones where the core wrote the result of another instruction: by the two opcodes, and by the distance
+    /// between the two instructions, the ten most frequent of each
+    std::vector<report_line> origins;
+    std::vector<report_line> distances;
 };
 
 /// A program read back from the database
@@ -93,6 +121,8 @@ public:
     /// A program of a run, with its outcome and the registers that differ. Returns its id
     int64_t store_program(int64_t run, int64_t number, const std::string &outcome, int64_t cycles, const fuzz_case &program,
                           const std::vector<register_difference> &differences, const std::optional<program_divergence> &divergence);
+
+    run_report summarise(int64_t run);
 
     /// Throws std::runtime_error when there is no program with this id
     stored_program load_program(int64_t id);
