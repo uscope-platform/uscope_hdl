@@ -124,6 +124,10 @@ module fCore_decoder #(
         operand_b_if.valid <= 0;
         operand_c_if.valid <= 0;
         operation_if.valid <= 0;
+        // an operand comes from the registers unless its instruction says otherwise
+        common_io_sel_a <= 0;
+        common_io_sel_b <= 0;
+        common_io_sel_c <= 0;
         if(enable)begin
             exec_opcode <= opcode;
             //$cast(current_operation, opcode);
@@ -170,7 +174,7 @@ module fCore_decoder #(
                     operand_a_if.valid <= 1;
                 end
                 fcore_isa::FTI:begin
-                    common_io_sel_a <= common_io_a;
+                    common_io_sel_b <= common_io_a;
                     operand_b_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.user <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.valid <= 1;
@@ -344,6 +348,7 @@ module fCore_decoder #(
                 end
                 fcore_isa::SATP:begin
                     common_io_sel_a <= common_io_a;
+                    common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
@@ -356,6 +361,7 @@ module fCore_decoder #(
                 end
                 fcore_isa::SATN:begin
                     common_io_sel_a <= common_io_a;
+                    common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
