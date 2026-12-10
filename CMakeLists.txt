@@ -43,14 +43,18 @@ add_subdirectory(Components/system/floating_point_ip/fp32_to_fp64/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/fp64_to_fp32/tb/systemc)
 
 # The fuzzing test of fCore builds the program generator and the emulator of the fCore toolchain as part of this project,
-# from the source of the toolchain next to this repository. The dependencies of the toolchain come from Conan, installed
+# from its source, which find_toolchain.cmake looks for. The dependencies of the toolchain come from Conan, installed
 # for the build type of this build:
-#   conan install ../fCore_toolchain --output-folder=build/conan -s build_type=Release --build=missing
-#   cmake -S . -B build -DFCORE_FUZZING=ON
+#   conan install <toolchain folder> --output-folder=build/conan -s build_type=Release --build=missing
+#   cmake -S . -B build -DFCORE_FUZZING=ON -DCMAKE_BUILD_TYPE=Release
 option(FCORE_FUZZING "build the fuzzing test of fCore, and the fCore toolchain it uses" OFF)
 if(FCORE_FUZZING)
-    set(FCORE_TOOLCHAIN_SOURCE ${CMAKE_SOURCE_DIR}/../fCore_toolchain CACHE PATH "the source folder of the fCore toolchain")
+    include(Components/system/fcore/tb/systemc/fuzz/find_toolchain.cmake)
     set(FCORE_TOOLCHAIN_DEPENDENCIES ${CMAKE_BINARY_DIR}/conan CACHE PATH "the folder of the Conan files of the dependencies of the toolchain")
+    if(NOT EXISTS "${FCORE_TOOLCHAIN_DEPENDENCIES}")
+        message(FATAL_ERROR "The dependencies of the fCore toolchain are not in ${FCORE_TOOLCHAIN_DEPENDENCIES}, install them with:\n"
+                            "  conan install ${FCORE_TOOLCHAIN_SOURCE} --output-folder=${FCORE_TOOLCHAIN_DEPENDENCIES} -s build_type=Release --build=missing\n")
+    endif()
     list(APPEND CMAKE_PREFIX_PATH ${FCORE_TOOLCHAIN_DEPENDENCIES})
     set(CMAKE_FIND_PACKAGE_PREFER_CONFIG ON)
     add_subdirectory(${FCORE_TOOLCHAIN_SOURCE} fcore_toolchain EXCLUDE_FROM_ALL)
