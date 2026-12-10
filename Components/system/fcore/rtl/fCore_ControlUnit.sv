@@ -52,6 +52,8 @@ module fCore_ControlUnit #(
 
     reg [$clog2(MAX_CHANNELS)-1:0] ch_addr;
     reg load_blanking = 0;
+    // with two channels an ldc takes a second pass over them, as the constant comes out only after the first one
+    reg blank_again = 0;
 
     reg [INSTRUCTION_WIDTH-1:0] load_instr;
 
@@ -89,6 +91,7 @@ module fCore_ControlUnit #(
             IDLE:begin
                 fault <= 0;
                 load_blanking <= 0;
+                blank_again <= 0;
                 program_counter <= 0;
                 channel_counter <= 0;
                 decoder_enable <= 0;
@@ -102,7 +105,8 @@ module fCore_ControlUnit #(
                 end
             end
             WAIT_LOAD:begin
-                if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC))begin
+                // the first instruction has not been read yet, so what it is can not matter here
+                if(channel_counter == n_channels-1)begin
                     program_counter <= program_counter+1;
                     channel_counter <= 0;
                 end else begin
@@ -116,11 +120,16 @@ module fCore_ControlUnit #(
                 if(opcode == fcore_isa::EFI & EFI_IMPLEMENTED==1 & ~load_blanking)begin
                     state <= EFI_CALL;
                     efi_start <= 1;
-                end else if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC) & ~load_blanking)begin
-                    program_counter <= program_counter+1;
-                    channel_counter <= 0;
                 end else begin
-                    channel_counter <= channel_counter+1;
+                    // an ldc moves on to its constant as soon as it is seen, and past it when the channels are done
+                    if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC) & ~load_blanking)begin
+                        program_counter <= program_counter+1;
+                    end
+                    if(channel_counter == n_channels-1)begin
+                        channel_counter <= 0;
+                    end else begin
+                        channel_counter <= channel_counter+1;
+                    end
                 end
                 if(channel_counter>program_size-1)begin
                     state <= FAULT;
@@ -163,7 +172,7 @@ module fCore_ControlUnit #(
         if(state==RUN)begin
              
             if(load_blanking)begin
-                if(n_channels==1) begin
+                if(n_channels==1 | blank_again) begin
                      instruction_stream.data <= 0;
                 end else begin
                     instruction_stream.data <= load_instr;
@@ -177,7 +186,12 @@ module fCore_ControlUnit #(
                 instruction_stream.data <= instr_1;
             end 
             if(load_blanking & ch_addr==n_channels-1) begin
-                load_blanking <= 0;            
+                if(n_channels==2 & ~blank_again)begin
+                    blank_again <= 1;
+                end else begin
+                    load_blanking <= 0;
+                    blank_again <= 0;
+                end
             end
             instruction_stream.dest <= ch_addr;
             instruction_stream.user <= pc_delay;
