@@ -34,7 +34,7 @@
 //     cycles between instructions, the short units are done before anything can overwrite them
 //   - with one or two channels the result of an ldc is written before the next instruction is issued
 //   - csel and bset read the register they write (the fuzzer always makes csel do so), so they wait for whatever is
-//     going to write it. Not for a bset: the toolchain does not stall for the register it writes
+//     going to write it
 
 #include <cstdint>
 #include <map>

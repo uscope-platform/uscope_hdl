@@ -44,13 +44,11 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
     overwriting = all_bins.size();
     for(const auto &[first, first_latency] : opcodes){
         for(const auto &[second, second_latency] : opcodes){
-            const bool waits = (second == "csel" || second == "bset") && first != "bset";
-            // there has to be a distance at which the first result is still on its way and the second one comes after it.
-            // The toolchain does not know which register a bset writes, so it only keeps the two results apart
+            const bool waits = second == "csel" || second == "bset";
+            // there has to be a distance at which the first result is still on its way and the second one comes after it
             bool fits = false;
             for(int distance = 1; distance * channels < first_latency; distance++){
-                const int gap = distance * channels + second_latency - first_latency;
-                if(first == "bset" ? std::abs(gap) >= channels : gap >= channels) fits = true;
+                if(distance * channels + second_latency - first_latency >= channels) fits = true;
             }
             const bool written = channels <= 2 && first == "ldc";
             new_bin("overwriting", second + " overwrites " + first, fits && !written && !waits);
