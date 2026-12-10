@@ -179,12 +179,13 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
     // a program and its rows go in together
     execute("BEGIN IMMEDIATE");
     statement insert(database, "INSERT INTO programs(run, number, outcome, cycles, image, expected, reference) VALUES(?, ?, ?, ?, ?, ?, ?)");
-    insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, program.expected)
+    insert.bind(1, run).bind(2, number).bind(3, outcome).bind(4, cycles).bind(5, program.image).bind(6, program.expected.empty() ? std::vector<uint32_t>() : program.expected.front())
           .bind(7, program.reference);
     insert.step();
     const int64_t id = sqlite3_last_insert_rowid(database);
 
-    for(const auto &[reg, value] : program.inputs){
+    // only channel 0 is stored
+    for(const auto &[reg, value] : program.inputs.front()){
         statement input(database, "INSERT INTO inputs(program, register, value) VALUES(?, ?, ?)");
         input.bind(1, id).bind(2, reg).bind(3, value);
         input.step();
@@ -276,11 +277,12 @@ stored_program fuzz_store::load_program(int64_t id) {
     result.seed = static_cast<uint32_t>(select.integer(2));
     result.outcome = select.text(3);
     result.program.image = select.words(4);
-    result.program.expected = select.words(5);
+    result.program.expected = {select.words(5)};
+    result.program.inputs.resize(1);
     result.program.reference = select.text(6);
 
     statement inputs(database, "SELECT register, value FROM inputs WHERE program = ?");
     inputs.bind(1, id);
-    while(inputs.step()) result.program.inputs[static_cast<uint32_t>(inputs.integer(0))] = static_cast<uint32_t>(inputs.integer(1));
+    while(inputs.step()) result.program.inputs[0][static_cast<uint32_t>(inputs.integer(0))] = static_cast<uint32_t>(inputs.integer(1));
     return result;
 }

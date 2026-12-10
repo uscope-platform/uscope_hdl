@@ -18,8 +18,10 @@
 // some of which start with random values, and the toolchain puts in the stalls the pipeline needs, so a difference is a
 // wrong result of the core, a stall the toolchain got wrong, or a difference between the emulator and the core.
 //
-// For each program the registers of channel 0 are cleared and given the inputs through the debug interface, the image
-// is loaded through the AXI port of the instruction store, the core is run, and the registers are read back.
+// For each program the core is told how many channels to run, the registers of each channel are cleared and given the
+// inputs through the debug interface, the image is loaded through the AXI port of the instruction store, the core is run,
+// and the registers are read back. --channels=<n> runs every program on n channels, 1 by default, each with its own
+// inputs. The database only keeps the inputs of channel 0, so a program found with more channels is replayed with one.
 //
 // Every run is recorded in a SQLite database, --db=<file> (fuzz.sqlite by default), with the programs that did not pass,
 // or all of them with --store-all: their outcome, image, inputs, expected registers and the registers that differ. A
@@ -72,6 +74,7 @@
 #include "fcore_fuzz_source.hpp"
 #include "fuzz_coverage.hpp"
 #include "fuzz_store.hpp"
+#include "sctb/axil.hpp"
 #include "sctb/testbench.hpp"
 
 extern char **environ;
@@ -125,6 +128,7 @@ private:
         settings.seed = static_cast<uint32_t>(opts.get_integer("seed", 1));
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
         settings.max_program_size = static_cast<uint32_t>(opts.get_integer("max-size", settings.max_program_size));
+        settings.channels = static_cast<uint32_t>(opts.get_integer("channels", 1));
         settings.quiet = !verbose;
         if(!verbose) {
             // the errors are counted but none is printed
@@ -148,6 +152,12 @@ public:
             return;
         }
 
+        if(settings.channels < 1 || settings.channels > max_channels) {
+            error(sctb::format("the core has from 1 to %u channels", max_channels));
+            end_test();
+            return;
+        }
+
         const int64_t disassemble = opts.get_integer("disassemble", 0);
         const int64_t replay = opts.get_integer("replay", 0);
         if(opts.has("latencies")) {
@@ -165,8 +175,10 @@ public:
     }
 
 private:
-    // the registers of channel 0, and the word address of the debug interface, the one after the instruction store
+    // the registers of a channel, the ones of channel n starting at n times as many in the register file, the channels the
+    // core is built for, and the word address of the debug interface, the one after the instruction store
     static constexpr uint32_t registers = 64;
+    static constexpr uint32_t max_channels = 4;
     static constexpr uint32_t debug_base = 4096;
     static constexpr int64_t max_run_cycles = 10000;
 
@@ -286,7 +298,8 @@ private:
                 "--progress-fd=" + std::to_string(outcomes[1]),
                 "--seed=" + std::to_string(settings.seed + i),
                 "--min-size=" + std::to_string(settings.min_program_size),
-                "--max-size=" + std::to_string(settings.max_program_size)
+                "--max-size=" + std::to_string(settings.max_program_size),
+                "--channels=" + std::to_string(settings.channels)
             };
             if(opts.has("store-all")) command.push_back("--store-all");
             std::vector<char *> argv;
@@ -351,7 +364,8 @@ private:
         };
         const auto example = [](int64_t id) {return sctb::format("e.g. program %lld", static_cast<long long>(id));};
 
-        reporter.info(sctb::format("run %lld: %lld programs, seed %u", static_cast<long long>(run_id), static_cast<long long>(n_programs), settings.seed));
+        reporter.info(sctb::format("run %lld: %lld programs, seed %u, %u channels", static_cast<long long>(run_id), static_cast<long long>(n_programs),
+                                   settings.seed, settings.channels));
         line("passed", n_programs - failed, "");
         for(const report_line &outcome : summary.outcomes) line(outcome.name, outcome.programs, example(outcome.example));
         const auto section = [&](const char *title, const std::vector<report_line> &lines) {
@@ -382,7 +396,7 @@ private:
             fuzz_case program;
             program.image = probe.image;
             // operands that give every unit something to do: 2.0, 3.0 and 1.0
-            program.inputs = {{1, 0x40000000}, {2, 0x40400000}, {3, 0x3f800000}};
+            program.inputs = {{{1, 0x40000000}, {2, 0x40400000}, {3, 0x3f800000}}};
             const program_result result = run_program(program);
 
             int64_t issued = -1;
@@ -426,7 +440,7 @@ private:
         reporter.info(sctb::format("program %lld: number %lld of run %lld, seed %u, stored as %s", static_cast<long long>(id),
                                    static_cast<long long>(stored.number), static_cast<long long>(stored.run), stored.seed, stored.outcome.c_str()));
         reporter.info("inputs:");
-        for(const auto &[reg, value] : stored.program.inputs) reporter.info(sctb::format("    r%u = %s (%g)", reg, sctb::hex(value, 8).c_str(), as_float(value)));
+        for(const auto &[reg, value] : stored.program.inputs.front()) reporter.info(sctb::format("    r%u = %s (%g)", reg, sctb::hex(value, 8).c_str(), as_float(value)));
         reporter.info("program:\n" + fuzz_source::disassemble(stored.program.image));
     }
 
@@ -468,11 +482,17 @@ private:
     program_result run_program(const fuzz_case &program) {
         program_result result;
 
-        // every register starts from 0 but the inputs, as in the emulator
         stage("setup");
-        for(uint32_t reg = 1; reg < registers; reg++){
-            const auto input = program.inputs.find(reg);
-            write_word(debug_base + reg, input == program.inputs.end() ? 0 : input->second, "a register");
+        const uint32_t channels = static_cast<uint32_t>(program.inputs.size());
+        const sctb::axi_response configured = control.get_master().write(0, channels);
+        if(configured != sctb::axi_response::okay) error(sctb::format("the write of the channels was answered %s", sctb::to_string(configured)));
+        // every register starts from 0 but the inputs, as in the emulator
+        for(uint32_t channel = 0; channel < channels; channel++){
+            const auto &inputs = program.inputs[channel];
+            for(uint32_t reg = 1; reg < registers; reg++){
+                const auto input = inputs.find(reg);
+                write_word(debug_base + channel * registers + reg, input == inputs.end() ? 0 : input->second, "a register");
+            }
         }
 
         stage("load");
@@ -508,12 +528,18 @@ private:
         master.idle(10);
 
         stage("read_back");
-        for(uint32_t reg = 0; reg < registers; reg++){
+        for(uint32_t address = 0; address < channels * registers; address++){
+            const uint32_t channel = address / registers;
+            const uint32_t reg = address % registers;
             uint64_t value = 0;
-            const sctb::axi_response response = master.read(uint64_t(debug_base + reg) * 4, value);
-            if(response != sctb::axi_response::okay) error(sctb::format("the read of r%u was answered %s", reg, sctb::to_string(response)));
-            if(reg >= program.expected.size()) continue;
-            if(value != program.expected[reg]) result.differences.push_back({reg, static_cast<uint32_t>(value), program.expected[reg]});
+            const sctb::axi_response response = master.read(uint64_t(debug_base + address) * 4, value);
+            if(response != sctb::axi_response::okay) {
+                error(sctb::format("the read of %s was answered %s", register_name(address, channels).c_str(), sctb::to_string(response)));
+            }
+            // a probe of the latencies has no expected registers
+            if(channel >= program.expected.size() || reg >= program.expected[channel].size()) continue;
+            const uint32_t expected = program.expected[channel][reg];
+            if(value != expected) result.differences.push_back({address, static_cast<uint32_t>(value), expected});
         }
         if(finished && !result.differences.empty()) result.outcome = "diverged";
         if(!result.differences.empty()) result.divergence = find_divergence(program);
@@ -522,14 +548,18 @@ private:
 
     // the first instruction, in program order, whose result differs between the core and the emulator
     std::optional<program_divergence> find_divergence(const fuzz_case &program) const {
-        // the writes to each register on both sides, in the order they were made. r0 is always 0
-        std::vector<std::vector<uint32_t>> core(registers);
-        for(const core_write &write : core_writes) if(write.dest > 0 && write.dest < registers) core[write.dest].push_back(write.data);
-        std::vector<std::vector<fuzz_writeback>> emulator(registers);
-        for(const fuzz_writeback &write : program.emulator_writes) if(write.reg > 0 && write.reg < registers) emulator[write.reg].push_back(write);
+        // the writes to each register of each channel on both sides, in the order they were made. r0 is always 0
+        const uint32_t size = static_cast<uint32_t>(program.inputs.size()) * registers;
+        std::vector<std::vector<uint32_t>> core(size);
+        for(const core_write &write : core_writes) if(write.dest < size && write.dest % registers != 0) core[write.dest].push_back(write.data);
+        std::vector<std::vector<fuzz_writeback>> emulator(size);
+        for(const fuzz_writeback &write : program.emulator_writes) {
+            const uint32_t address = write.channel * registers + write.reg;
+            if(address < size && write.reg > 0 && write.reg < registers) emulator[address].push_back(write);
+        }
 
         std::optional<program_divergence> first;
-        for(uint32_t reg = 1; reg < registers; reg++){
+        for(uint32_t reg = 0; reg < size; reg++){
             size_t j = 0;
             while(j < core[reg].size() && j < emulator[reg].size() && core[reg][j] == emulator[reg][j].value) j++;
             if(j == core[reg].size() && j == emulator[reg].size()) continue;
@@ -550,8 +580,9 @@ private:
             const fuzz_instruction &instruction = program.instructions[first->instruction];
             first->opcode = instruction.opcode;
             first->text = instruction.text;
+            const std::vector<uint32_t> source_values = values_of(instruction, first->reg / registers);
             for(size_t i = 0; i < instruction.sources.size(); i++){
-                const uint32_t source_value = i < instruction.source_values.size() ? instruction.source_values[i] : 0;
+                const uint32_t source_value = i < source_values.size() ? source_values[i] : 0;
                 first->operands += sctb::format("%sr%u = %s (%g)", i == 0 ? "" : ", ", instruction.sources[i], sctb::hex(source_value, 8).c_str(),
                                                 as_float(source_value));
             }
@@ -563,6 +594,17 @@ private:
         return first;
     }
 
+    // the values of the operands in a channel
+    static std::vector<uint32_t> values_of(const fuzz_instruction &instruction, uint32_t channel) {
+        return channel < instruction.source_values.size() ? instruction.source_values[channel] : std::vector<uint32_t>();
+    }
+
+    // a register from its address in the register file, with its channel when there is more than one
+    static std::string register_name(uint32_t address, size_t channels) {
+        if(channels == 1) return sctb::format("r%u", address % registers);
+        return sctb::format("r%u of channel %u", address % registers, address / registers);
+    }
+
     static bool is_nan(uint32_t bits) {return (bits & 0x7fffffff) > 0x7f800000;}
 
     static std::string cause_of(const program_divergence &divergence, const fuzz_case &program) {
@@ -571,7 +613,7 @@ private:
         const std::string &opcode = divergence.opcode;
         std::vector<uint32_t> operands;
         if(divergence.instruction >= 0 && static_cast<size_t>(divergence.instruction) < program.instructions.size()) {
-            operands = program.instructions[divergence.instruction].source_values;
+            operands = values_of(program.instructions[divergence.instruction], divergence.reg / registers);
         }
 
         const bool saturation = opcode == "satp" || opcode == "satn";
@@ -599,7 +641,7 @@ private:
         }
         int64_t closest = INT64_MAX;
         for(const fuzz_writeback &write : program.emulator_writes){
-            if(write.value != value || write.instruction >= program.instructions.size()) continue;
+            if(write.channel != divergence.reg / registers || write.value != value || write.instruction >= program.instructions.size()) continue;
             if(static_cast<int64_t>(write.instruction) == divergence.instruction) continue;
             // an extra write has no instruction to measure from, the first match is taken
             const int64_t distance = divergence.instruction < 0 ? 0 : divergence.instruction - static_cast<int64_t>(write.instruction);
@@ -616,14 +658,15 @@ private:
         auto &reporter = sctb::reporter::instance();
         reporter.info("    the writes of the core:");
         for(size_t i = 0; i < core_writes.size(); i++){
-            reporter.info(sctb::format("        %4zu: r%u = %s (%g)", i, core_writes[i].dest, sctb::hex(core_writes[i].data, 8).c_str(),
-                                       as_float(core_writes[i].data)));
+            reporter.info(sctb::format("        %4zu: %s = %s (%g)", i, register_name(core_writes[i].dest, program.inputs.size()).c_str(),
+                                       sctb::hex(core_writes[i].data, 8).c_str(), as_float(core_writes[i].data)));
         }
         reporter.info("    the writes of the emulator:");
         for(size_t i = 0; i < program.emulator_writes.size(); i++){
             const fuzz_writeback &write = program.emulator_writes[i];
             const std::string text = write.instruction < program.instructions.size() ? program.instructions[write.instruction].text : "";
-            reporter.info(sctb::format("        %4zu: r%u = %s (%g), instruction %u: %s", i, write.reg, sctb::hex(write.value, 8).c_str(),
+            const std::string name = register_name(write.channel * registers + write.reg, program.inputs.size());
+            reporter.info(sctb::format("        %4zu: %s = %s (%g), instruction %u: %s", i, name.c_str(), sctb::hex(write.value, 8).c_str(),
                                        as_float(write.value), write.instruction, text.c_str()));
         }
     }
@@ -638,18 +681,20 @@ private:
         reporter.error(sctb::format("%s: %s after %lld cycles, %zu registers differ", title.c_str(), result.outcome.c_str(),
                                     static_cast<long long>(result.cycles), result.differences.size()));
         for(const register_difference &difference : result.differences){
-            reporter.info(sctb::format("    r%u is %s (%g), the emulator has %s (%g)", difference.reg, sctb::hex(difference.core, 8).c_str(),
-                                       as_float(difference.core), sctb::hex(difference.emulator, 8).c_str(), as_float(difference.emulator)));
+            reporter.info(sctb::format("    %s is %s (%g), the emulator has %s (%g)", register_name(difference.reg, program.inputs.size()).c_str(),
+                                       sctb::hex(difference.core, 8).c_str(), as_float(difference.core), sctb::hex(difference.emulator, 8).c_str(),
+                                       as_float(difference.emulator)));
         }
         if(result.divergence.has_value()) {
             const program_divergence &divergence = *result.divergence;
+            const std::string name = register_name(divergence.reg, program.inputs.size());
             if(divergence.instruction >= 0) {
                 reporter.info(sctb::format("    first divergence: instruction %lld, %s", static_cast<long long>(divergence.instruction), divergence.text.c_str()));
                 if(!divergence.operands.empty()) reporter.info("        operands in the emulator: " + divergence.operands);
             } else {
-                reporter.info(sctb::format("    first divergence: r%u, which the core writes more times than the emulator", divergence.reg));
+                reporter.info(sctb::format("    first divergence: %s, which the core writes more times than the emulator", name.c_str()));
             }
-            reporter.info(sctb::format("        r%u: the core wrote %s, the emulator %s", divergence.reg, value_text(divergence.core).c_str(),
+            reporter.info(sctb::format("        %s: the core wrote %s, the emulator %s", name.c_str(), value_text(divergence.core).c_str(),
                                        value_text(divergence.emulator).c_str()));
             reporter.info("        cause: " + divergence.cause);
             if(!divergence.origin_opcode.empty()) {
@@ -702,6 +747,8 @@ private:
     // the AXI port of the instruction store, which also reaches the registers through the debug interface
     sctb::axi_driver programmer{*this, "axi"};
     sctb::axi_master &master = programmer.get_master();
+    // the control registers of the core
+    sctb::axil_driver control{*this, "control"};
     sc_signal<bool> core_run{"core_run"};
     sc_signal<bool> core_done{"core_done"};
     sc_signal<bool> core_fault{"core_fault"};

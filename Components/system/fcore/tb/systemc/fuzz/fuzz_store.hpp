@@ -47,7 +47,8 @@
 
 struct sqlite3;
 
-/// A register that differs at the end of a program
+/// A register that differs at the end of a program. Here and in a divergence, reg is its address in the register file:
+/// 64 times the channel, plus the register
 struct register_difference {
     uint32_t reg;
     uint32_t core;

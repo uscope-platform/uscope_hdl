@@ -74,7 +74,27 @@ module fcore_fuzz_shim (
     output wire axi_rlast,
     output wire axi_ruser,
     output wire axi_rvalid,
-    input wire axi_rready
+    input wire axi_rready,
+    // the control registers of the core, where the number of channels is
+    input wire [31:0] control_awaddr,
+    input wire [2:0] control_awprot,
+    input wire control_awvalid,
+    output wire control_awready,
+    input wire [31:0] control_wdata,
+    input wire [3:0] control_wstrb,
+    input wire control_wvalid,
+    output wire control_wready,
+    output wire [1:0] control_bresp,
+    output wire control_bvalid,
+    input wire control_bready,
+    input wire [31:0] control_araddr,
+    input wire [2:0] control_arprot,
+    input wire control_arvalid,
+    output wire control_arready,
+    output wire [31:0] control_rdata,
+    output wire [1:0] control_rresp,
+    output wire control_rvalid,
+    input wire control_rready
 );
 
     AXI axi();
@@ -136,11 +156,25 @@ module fcore_fuzz_shim (
     assign efi_results.data = 0;
     assign efi_results.tlast = 1;
 
-    assign control_axi.AWVALID = 0;
-    assign control_axi.WVALID = 0;
-    assign control_axi.ARVALID = 0;
-    assign control_axi.BREADY = 1;
-    assign control_axi.RREADY = 1;
+    assign control_axi.AWADDR = control_awaddr;
+    assign control_axi.AWPROT = control_awprot;
+    assign control_axi.AWVALID = control_awvalid;
+    assign control_awready = control_axi.AWREADY;
+    assign control_axi.WDATA = control_wdata;
+    assign control_axi.WSTRB = control_wstrb;
+    assign control_axi.WVALID = control_wvalid;
+    assign control_wready = control_axi.WREADY;
+    assign control_bresp = control_axi.BRESP;
+    assign control_bvalid = control_axi.BVALID;
+    assign control_axi.BREADY = control_bready;
+    assign control_axi.ARADDR = control_araddr;
+    assign control_axi.ARPROT = control_arprot;
+    assign control_axi.ARVALID = control_arvalid;
+    assign control_arready = control_axi.ARREADY;
+    assign control_rdata = control_axi.RDATA;
+    assign control_rresp = control_axi.RRESP;
+    assign control_rvalid = control_axi.RVALID;
+    assign control_axi.RREADY = control_rready;
 
     assign dma_write.valid = 0;
     assign dma_read_request.valid = 0;
@@ -148,6 +182,7 @@ module fcore_fuzz_shim (
 
     fCore #(
         .INIT_FILE(""),
+        .DMA_BASE_ADDRESS(0),
         .FP_IMPLEMENTATION("RTL"),
         .ENABLE_DEBUG_INTERFACE("TRUE"),
         .RECIPROCAL_PRESENT(1),

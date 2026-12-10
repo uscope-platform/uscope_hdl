@@ -74,29 +74,57 @@ namespace {
         return result;
     }
 
-    fuzzing_package package_of(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs) {
+    fuzzing_package package_of(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs) {
         fuzzing_package package;
         package.binary = image;
-        for(const auto &[reg, value] : inputs) package.inputs[reg] = {std::bit_cast<float>(value)};
+        package.n_channels = static_cast<uint8_t>(inputs.size());
+        // the toolchain wants a value of every channel for each register, the ones a channel does not list are 0
+        for(size_t channel = 0; channel < inputs.size(); channel++){
+            for(const auto &[reg, value] : inputs[channel]){
+                auto &values = package.inputs[reg];
+                values.resize(inputs.size(), 0.0f);
+                values[channel] = std::bit_cast<float>(value);
+            }
+        }
         return package;
     }
 
-    // Steps the emulator through the program: the values of the operands of each instruction when it is issued, and
-    // the results it writes to the registers, with the instruction each one comes from, in the order it writes them
+    // the inputs of a package, channel by channel
+    std::vector<std::map<uint32_t, uint32_t>> inputs_of(const fuzzing_package &package) {
+        std::vector<std::map<uint32_t, uint32_t>> inputs(package.n_channels);
+        for(const auto &[reg, values] : package.inputs){
+            for(size_t channel = 0; channel < inputs.size(); channel++){
+                inputs[channel][reg] = std::bit_cast<uint32_t>(values.size() == 1 ? values.front() : values[channel]);
+            }
+        }
+        return inputs;
+    }
+
+    // Steps the emulator through the program, one channel after the other: the values of the operands of each instruction
+    // when it is issued, and the results it writes to the registers, with the instruction each one comes from, in the
+    // order it writes them
     std::string trace(const fuzzing_package &package, fuzz_case &result) {
-        std::vector<uint32_t> memory(registers, 0);
-        for(const auto &[reg, values] : package.inputs) memory[reg] = std::bit_cast<uint32_t>(values.front());
+        std::vector<std::vector<uint32_t>> memory(package.n_channels, std::vector<uint32_t>(registers, 0));
+        for(size_t channel = 0; channel < memory.size(); channel++){
+            for(const auto &[reg, value] : result.inputs[channel]) memory[channel][reg] = value;
+        }
+        for(fuzz_instruction &instruction : result.instructions) instruction.source_values.assign(memory.size(), {});
         result.emulator_writes.clear();
+        // the one being stepped through
+        uint32_t channel = 0;
 
         auto record = [&](const fcore::debug_checkpoint &checkpoint) {
-            for(const fcore::emulator_writeback &write : checkpoint.writebacks) result.emulator_writes.push_back({write.instruction, write.destination, write.data});
-            for(uint32_t reg = 0; reg < registers && reg < checkpoint.memory_view.size(); reg++) memory[reg] = checkpoint.memory_view[reg];
+            for(const fcore::emulator_writeback &write : checkpoint.writebacks) {
+                result.emulator_writes.push_back({write.instruction, write.destination, write.data, channel});
+            }
+            for(uint32_t reg = 0; reg < registers && reg < checkpoint.memory_view.size(); reg++) memory[channel][reg] = checkpoint.memory_view[reg];
         };
         auto operands = [&](size_t index) {
             if(index >= result.instructions.size()) return;
             fuzz_instruction &instruction = result.instructions[index];
-            instruction.source_values.clear();
-            for(uint32_t reg : instruction.sources) instruction.source_values.push_back(reg < registers ? memory[reg] : 0);
+            std::vector<uint32_t> &values = instruction.source_values[channel];
+            values.clear();
+            for(uint32_t reg : instruction.sources) values.push_back(reg < registers ? memory[channel][reg] : 0);
         };
 
         fcore::emulator_v2::emulator_manager emulator;
@@ -110,8 +138,13 @@ namespace {
             fcore::debug_checkpoint checkpoint = first.value().value();
             while(true){
                 record(checkpoint);
-                if(checkpoint.completed_round) break;
-                operands(checkpoint.breakpoint);
+                if(checkpoint.status == "complete") break;
+                if(checkpoint.completed_round) {
+                    channel++;
+                    operands(0);
+                } else {
+                    operands(checkpoint.breakpoint);
+                }
                 auto stepped = emulator.step_over();
                 if(!stepped) return "tracing: " + stepped.error().what();
                 checkpoint = stepped.value();
@@ -120,14 +153,17 @@ namespace {
         return {};
     }
 
-    // the registers of channel 0 at the end of the program, as the fuzzer of the toolchain emulates it
-    std::string emulate(const fuzzing_package &package, std::vector<uint32_t> &expected) {
+    // the registers of each channel at the end of the program, as the fuzzer of the toolchain emulates it
+    std::string emulate(const fuzzing_package &package, std::vector<std::vector<uint32_t>> &expected) {
         fcore::emulator_v2::emulator_manager emulator;
         if(auto set = emulator.set_fuzz_package("fuzz_core", package); !set) return set.error().what();
         if(auto emulated = emulator.emulate(); !emulated) return emulated.error().what();
-        auto memory = emulator.dump_memory("fuzz_core", 0);
-        if(!memory) return memory.error().what();
-        expected = std::move(memory).value();
+        expected.clear();
+        for(uint32_t channel = 0; channel < package.n_channels; channel++){
+            auto memory = emulator.dump_memory("fuzz_core", channel);
+            if(!memory) return memory.error().what();
+            expected.push_back(std::move(memory).value());
+        }
         return {};
     }
 
@@ -155,6 +191,7 @@ fuzz_source::fuzz_source(const fuzz_settings &settings) : fuzzer_state(std::make
     config.active_regs = static_cast<uint8_t>(settings.active_registers);
     config.min_inputs = static_cast<uint8_t>(settings.min_inputs);
     config.max_inputs = static_cast<uint8_t>(settings.max_inputs);
+    config.n_channels = static_cast<uint8_t>(settings.channels);
     if(settings.quiet) spdlog::set_level(spdlog::level::off);
     auto created = fcore::fuzzer::create(config);
     if(!created) throw std::runtime_error(created.error().what());
@@ -167,13 +204,13 @@ fuzz_case fuzz_source::next() {
     fuzz_case result;
     const fuzzing_package package = fuzzer_state->generator->generate_binary();
     result.image = package.binary;
-    for(const auto &[reg, values] : package.inputs) result.inputs[reg] = std::bit_cast<uint32_t>(values.front());
+    result.inputs = inputs_of(package);
     result.reference = package.reference;
     analyse_into(package, result);
     return result;
 }
 
-fuzz_case fuzz_source::analyse(const std::vector<uint32_t> &image, const std::map<uint32_t, uint32_t> &inputs) {
+fuzz_case fuzz_source::analyse(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs) {
     fuzz_case result;
     result.image = image;
     result.inputs = inputs;
