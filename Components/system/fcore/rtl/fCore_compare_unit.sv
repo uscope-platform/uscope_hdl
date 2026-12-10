@@ -59,6 +59,10 @@ module fCore_compare_unit #(
         s1_user <= operand_a.user;
     end
 
+    // floats are sign and magnitude: comparing them as signed integers gets the order of two negative ones backwards
+    wire greater;
+    assign greater = (s1_operand_a[31] & s1_operand_b[31]) ? s1_operand_a < s1_operand_b : $signed(s1_operand_a) > $signed(s1_operand_b);
+
     always_ff @(posedge clock) begin
         result.valid <= 0;
         result.user <= 0;
@@ -72,14 +76,14 @@ module fCore_compare_unit #(
                         result.data <= s1_operand_c;
                 end
                 'b100100:begin // GREATER THAN
-                    if($signed(s1_operand_a) > $signed(s1_operand_b)) begin
+                    if(greater) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
                     end
                 end
                 'b011100:begin // LESS THAN OR EQUAL
-                    if($signed(s1_operand_a) <= $signed(s1_operand_b)) begin
+                    if(!greater) begin
                         result.data <= comparison_result;
                     end else begin
                         result.data <= 0;
