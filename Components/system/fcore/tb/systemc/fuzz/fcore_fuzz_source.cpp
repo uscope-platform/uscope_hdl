@@ -37,6 +37,12 @@ namespace {
         return static_cast<int>(operand->get_value().first);
     }
 
+    // adds an operand an instruction reads, a register or a cell of the common io
+    void add_source(fuzz_instruction &instruction, const std::shared_ptr<fcore::variable> &operand) {
+        instruction.sources.push_back(static_cast<uint32_t>(register_of(operand)));
+        instruction.common.push_back(operand != nullptr && !operand->is_constant() && operand->get_value().second);
+    }
+
     // the instructions of the image, in program order, with the registers they write and read
     std::vector<fuzz_instruction> decode(const std::vector<uint32_t> &image, std::string &error) {
         std::vector<fuzz_instruction> result;
@@ -52,19 +58,21 @@ namespace {
             std::visit([&](auto &&content) {
                 using type = std::decay_t<decltype(content)>;
                 if constexpr (std::is_same_v<type, fcore::register_instruction>) {
-                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b()))};
+                    add_source(decoded, content.get_operand_a());
+                    add_source(decoded, content.get_operand_b());
                     decoded.destination = register_of(content.get_destination());
                     // bset writes its first operand, and the register of its destination field is the bit it puts there
                     if(content.get_opcode() == fcore::opcode_bset) {
-                        decoded.sources.push_back(static_cast<uint32_t>(decoded.destination));
+                        add_source(decoded, content.get_destination());
                         decoded.destination = static_cast<int>(decoded.sources[0]);
                     }
                 } else if constexpr (std::is_same_v<type, fcore::ternary_instruction>) {
-                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_operand_a())), static_cast<uint32_t>(register_of(content.get_operand_b())),
-                                       static_cast<uint32_t>(register_of(content.get_operand_c()))};
+                    add_source(decoded, content.get_operand_a());
+                    add_source(decoded, content.get_operand_b());
+                    add_source(decoded, content.get_operand_c());
                     decoded.destination = register_of(content.get_destination());
                 } else if constexpr (std::is_same_v<type, fcore::conversion_instruction>) {
-                    decoded.sources = {static_cast<uint32_t>(register_of(content.get_source()))};
+                    add_source(decoded, content.get_source());
                     decoded.destination = register_of(content.get_destination());
                 } else if constexpr (std::is_same_v<type, fcore::load_constant_instruction>) {
                     decoded.destination = register_of(content.get_destination());
@@ -75,9 +83,11 @@ namespace {
         return result;
     }
 
-    fuzzing_package package_of(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs) {
+    fuzzing_package package_of(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs,
+                               const std::map<uint32_t, uint32_t> &common_io) {
         fuzzing_package package;
         package.binary = image;
+        for(const auto &[cell, value] : common_io) package.common_io[cell] = std::bit_cast<float>(value);
         package.n_channels = static_cast<uint8_t>(inputs.size());
         // the toolchain wants a value of every channel for each register, the ones a channel does not list are 0
         for(size_t channel = 0; channel < inputs.size(); channel++){
@@ -125,7 +135,15 @@ namespace {
             fuzz_instruction &instruction = result.instructions[index];
             std::vector<uint32_t> &values = instruction.source_values[channel];
             values.clear();
-            for(uint32_t reg : instruction.sources) values.push_back(reg < registers ? memory[channel][reg] : 0);
+            for(size_t i = 0; i < instruction.sources.size(); i++){
+                const uint32_t reg = instruction.sources[i];
+                if(instruction.common[i]) {
+                    const auto cell = result.common_io.find(reg);
+                    values.push_back(cell == result.common_io.end() ? 0 : cell->second);
+                } else {
+                    values.push_back(reg < registers ? memory[channel][reg] : 0);
+                }
+            }
         };
 
         fcore::emulator_v2::emulator_manager emulator;
@@ -194,6 +212,7 @@ fuzz_source::fuzz_source(const fuzz_settings &settings) : fuzzer_state(std::make
     config.active_regs = static_cast<uint8_t>(settings.active_registers);
     config.min_inputs = static_cast<uint8_t>(settings.min_inputs);
     config.max_inputs = static_cast<uint8_t>(settings.max_inputs);
+    config.common_io = settings.common_io;
     if(settings.quiet) spdlog::set_level(spdlog::level::off);
     const uint32_t first = settings.channels == 0 ? 1 : settings.channels;
     const uint32_t last = settings.channels == 0 ? settings.max_channels : settings.channels;
@@ -216,16 +235,19 @@ fuzz_case fuzz_source::next() {
     const fuzzing_package package = fuzzer_state->generators[picked].generate_binary();
     result.image = package.binary;
     result.inputs = inputs_of(package);
+    for(const auto &[cell, value] : package.common_io) result.common_io[cell] = std::bit_cast<uint32_t>(value);
     result.reference = package.reference;
     analyse_into(package, result);
     return result;
 }
 
-fuzz_case fuzz_source::analyse(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs) {
+fuzz_case fuzz_source::analyse(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs,
+                               const std::map<uint32_t, uint32_t> &common_io) {
     fuzz_case result;
     result.image = image;
     result.inputs = inputs;
-    analyse_into(package_of(image, inputs), result);
+    result.common_io = common_io;
+    analyse_into(package_of(image, inputs, common_io), result);
     return result;
 }
 

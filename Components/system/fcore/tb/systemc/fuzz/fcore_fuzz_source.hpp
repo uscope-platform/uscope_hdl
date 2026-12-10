@@ -37,6 +37,8 @@ struct fuzz_settings {
     uint32_t channels = 1;
     /// the channels the core is built for, MAX_CHANNELS of the shim
     uint32_t max_channels = 12;
+    /// some of the operands are read from the common io instead of a register
+    bool common_io = true;
     /// the log of the toolchain is off
     bool quiet = false;
 };
@@ -50,6 +52,8 @@ struct fuzz_instruction {
     /// the registers it reads, and their values in the emulator when it is issued, for each channel
     std::vector<uint32_t> sources;
     std::vector<std::vector<uint32_t>> source_values;
+    /// whether each of them is a cell of the common io, and not a register
+    std::vector<bool> common;
 };
 
 /// A result the emulator wrote to a register, and the instruction it comes from
@@ -60,12 +64,14 @@ struct fuzz_writeback {
     uint32_t channel;
 };
 
-/// One program: the image of the instruction store, the values the registers have to hold when it starts, and the
-/// registers that the emulator of the toolchain has at its end, both for each channel
+/// One program: the image of the instruction store, the values the registers and the common io have to hold when it
+/// starts, and the registers that the emulator of the toolchain has at its end, both for each channel
 struct fuzz_case {
     std::vector<uint32_t> image;
     /// the register and the raw bits of its value, the registers that are not listed are 0
     std::vector<std::map<uint32_t, uint32_t>> inputs;
+    /// the cell of the common io and the raw bits of its value, empty for a program that does not use it
+    std::map<uint32_t, uint32_t> common_io;
     std::vector<std::vector<uint32_t>> expected;
     /// the program as C, to report it
     std::string reference;
@@ -100,7 +106,8 @@ public:
 
     /// A program made from its image and inputs, for one read back from the database: everything but the reference is
     /// made again, the instructions and what the emulator does with them. It has as many channels as there are inputs
-    static fuzz_case analyse(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs);
+    static fuzz_case analyse(const std::vector<uint32_t> &image, const std::vector<std::map<uint32_t, uint32_t>> &inputs,
+                             const std::map<uint32_t, uint32_t> &common_io);
 
     /// The program of an image as assembly, from the disassembler of the toolchain
     static std::string disassemble(const std::vector<uint32_t> &image);

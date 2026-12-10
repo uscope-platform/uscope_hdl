@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
 fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opcodes, int channels) : channels(channels) {
     for(const auto &[name, latency] : opcodes){
@@ -65,6 +66,17 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
             new_bin("writes back to back", second + " writes after " + first, apart && !inside_ldc);
         }
     }
+    common_io = all_bins.size();
+    const std::set<std::string> one_operand = {"itf", "fti", "not", "rec", "abs", "popcnt"};
+    for(const auto &opcode : opcodes){
+        const std::string &name = opcode.first;
+        for(int operand = 0; operand < max_operands; operand++){
+            bool possible = operand < (one_operand.count(name) ? 1 : 2);
+            if(name == "ldc" || name == "bset") possible = false;
+            if(name == "csel") possible = operand > 0;
+            new_bin("common io", name + " operand " + std::string(1, static_cast<char>('a' + operand)), possible);
+        }
+    }
 }
 
 void fuzz_coverage::new_bin(const std::string &point, const std::string &name, bool possible) {
@@ -111,8 +123,12 @@ void fuzz_coverage::add(const std::vector<fuzz_instruction> &program) {
             const int64_t distance = (cycle - previous->cycle) / channels;
             hit(following + (previous->opcode * opcodes + opcode) * max_distance + static_cast<size_t>(distance - 1));
         }
-        for(uint32_t source : instruction.sources){
-            const auto last = writer.find(static_cast<int>(source));
+        for(size_t i = 0; i < instruction.sources.size(); i++){
+            if(instruction.common[i]) {
+                hit(common_io + opcode * max_operands + i);
+                continue;
+            }
+            const auto last = writer.find(static_cast<int>(instruction.sources[i]));
             if(last == writer.end() || opcode == ldc_index) continue;
             const issued &producer = instructions[last->second];
             // the cycles are the ones of channel 0, the others are the same distance apart

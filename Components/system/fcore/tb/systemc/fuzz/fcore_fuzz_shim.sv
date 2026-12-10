@@ -17,10 +17,11 @@
 
 // fCore with plain ports instead of interfaces: Verilator can not have interface ports on the top level module, so this
 // is what the SystemC testbench is connected to. The axi port, which loads the program and reads the registers back
-// through the debug interface, is axi_* as sctb::axi_driver connects it. The control AXI lite port, the DMA streams and
-// the EFI streams are not used yet and are tied off. Every unit the fuzzer of the toolchain makes instructions for is in
-// the core. The results the core writes to its register file are writeback_*, and the opcode the decoder hands
-// the ALU is exec_opcode, for the testbench to follow
+// through the debug interface, is axi_* as sctb::axi_driver connects it, the control registers, where the number of
+// channels is, are control_*, and the DMA write stream, which the common io is written through, is common_*. The other
+// DMA streams and the EFI streams are not used yet and are tied off. Every unit the fuzzer of the toolchain makes
+// instructions for is in the core. The results the core writes to its register file are writeback_*, and the opcode the
+// decoder hands the ALU is exec_opcode, for the testbench to follow
 module fcore_fuzz_shim (
     input wire clock,
     input wire reset,
@@ -31,6 +32,9 @@ module fcore_fuzz_shim (
     output wire [31:0] writeback_dest,
     output wire [31:0] writeback_data,
     output wire [4:0] exec_opcode,
+    input wire common_valid,
+    input wire [31:0] common_address,
+    input wire [31:0] common_data,
     input wire axi_awid,
     input wire [31:0] axi_awaddr,
     input wire [7:0] axi_awlen,
@@ -176,7 +180,9 @@ module fcore_fuzz_shim (
     assign control_rvalid = control_axi.RVALID;
     assign control_axi.RREADY = control_rready;
 
-    assign dma_write.valid = 0;
+    assign dma_write.valid = common_valid;
+    assign dma_write.dest = common_address;
+    assign dma_write.data = common_data;
     assign dma_read_request.valid = 0;
     assign dma_read_response.ready = 1;
 

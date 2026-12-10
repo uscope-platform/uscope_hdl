@@ -19,8 +19,9 @@
 // wrong result of the core, a stall the toolchain got wrong, or a difference between the emulator and the core.
 //
 // For each program the core is told how many channels to run, the registers of each channel are cleared and given the
-// inputs through the debug interface, the image is loaded through the AXI port of the instruction store, the core is run,
-// and the registers are read back. --channels=<n> runs every program on n channels, 1 by default, each with its own
+// inputs through the debug interface, the image is loaded through the AXI port of the instruction store, the common io
+// is written through the DMA stream, the core is run, and the registers are read back. --no-common-io makes programs
+// that only read registers. --channels=<n> runs every program on n channels, 1 by default, each with its own
 // inputs, and --channels=random picks the number for each program. A stored program is replayed with the channels it ran
 // on.
 //
@@ -114,6 +115,9 @@ private:
         dut.writeback_dest(writeback_dest);
         dut.writeback_data(writeback_data);
         dut.exec_opcode(exec_opcode);
+        dut.common_valid(common_valid);
+        dut.common_address(common_address);
+        dut.common_data(common_data);
         sctb::spawn_every_cycle("writeback", clk, [this] {
             cycle++;
             if(!recording) return;
@@ -131,6 +135,7 @@ private:
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
         settings.max_program_size = static_cast<uint32_t>(opts.get_integer("max-size", settings.max_program_size));
         settings.channels = opts.get("channels", "1") == "random" ? 0 : static_cast<uint32_t>(opts.get_integer("channels", 1));
+        settings.common_io = !opts.has("no-common-io");
         settings.quiet = !verbose;
         if(!verbose) {
             // the errors are counted but none is printed
@@ -313,6 +318,7 @@ private:
                 "--channels=" + (settings.channels == 0 ? std::string("random") : std::to_string(settings.channels))
             };
             if(opts.has("store-all")) command.push_back("--store-all");
+            if(!settings.common_io) command.push_back("--no-common-io");
             std::vector<char *> argv;
             for(std::string &argument : command) argv.push_back(argument.data());
             argv.push_back(nullptr);
@@ -460,6 +466,12 @@ private:
                 reporter.info(sctb::format("    %s = %s (%g)", name.c_str(), sctb::hex(value, 8).c_str(), as_float(value)));
             }
         }
+        if(!stored.program.common_io.empty()) {
+            reporter.info("common io:");
+            for(const auto &[cell, value] : stored.program.common_io){
+                reporter.info(sctb::format("    r%uc = %s (%g)", cell, sctb::hex(value, 8).c_str(), as_float(value)));
+            }
+        }
         reporter.info("program:\n" + fuzz_source::disassemble(stored.program.image));
     }
 
@@ -475,7 +487,7 @@ private:
                                                      static_cast<long long>(id), static_cast<long long>(stored.number),
                                                      static_cast<long long>(stored.run), stored.seed, stored.outcome.c_str()));
         // the instructions and what the emulator does with them are made again, with the toolchain as it is now
-        fuzz_case program = fuzz_source::analyse(stored.program.image, stored.program.inputs);
+        fuzz_case program = fuzz_source::analyse(stored.program.image, stored.program.inputs, stored.program.common_io);
         program.reference = stored.program.reference;
         if(!program.error.empty()) {
             error(sctb::format("program %lld can not be analysed: %s", static_cast<long long>(id), program.error.c_str()));
@@ -516,6 +528,14 @@ private:
 
         stage("load");
         for(size_t i = 0; i < program.image.size(); i++) write_word(i, program.image[i], "the program");
+        // after the program, whose header says which address of the DMA goes to which cell
+        for(const auto &[cell, value] : program.common_io){
+            common_address.write(cell);
+            common_data.write(value);
+            common_valid.write(true);
+            clk.wait_cycles(1);
+        }
+        common_valid.write(false);
         master.idle(10);
 
         stage("run");
@@ -602,8 +622,8 @@ private:
             const std::vector<uint32_t> source_values = values_of(instruction, first->reg / registers);
             for(size_t i = 0; i < instruction.sources.size(); i++){
                 const uint32_t source_value = i < source_values.size() ? source_values[i] : 0;
-                first->operands += sctb::format("%sr%u = %s (%g)", i == 0 ? "" : ", ", instruction.sources[i], sctb::hex(source_value, 8).c_str(),
-                                                as_float(source_value));
+                first->operands += sctb::format("%sr%u%s = %s (%g)", i == 0 ? "" : ", ", instruction.sources[i], instruction.common[i] ? "c" : "",
+                                                sctb::hex(source_value, 8).c_str(), as_float(source_value));
             }
         }
         if(first.has_value()) {
@@ -776,6 +796,10 @@ private:
     sc_signal<uint32_t> writeback_dest{"writeback_dest"};
     sc_signal<uint32_t> writeback_data{"writeback_data"};
     sc_signal<uint32_t> exec_opcode{"exec_opcode"};
+    // the DMA write stream, for the common io
+    sc_signal<bool> common_valid{"common_valid"};
+    sc_signal<uint32_t> common_address{"common_address"};
+    sc_signal<uint32_t> common_data{"common_data"};
     bool recording = false;
     int64_t cycle = 0;
     std::vector<core_write> core_writes;

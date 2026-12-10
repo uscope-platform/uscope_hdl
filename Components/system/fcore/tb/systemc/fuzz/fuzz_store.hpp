@@ -22,6 +22,7 @@
 //     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels
 //     programs     id, run, number, outcome, cycles, image, expected, reference, channels
 //     inputs       program, register, value, channel
+//     common_io    program, cell, value
 //     differences  program, register, core, emulator, channel
 //     divergences  program, instruction, opcode, text, register, core, emulator, operands, channel
 //     labels       program, cause, origin_opcode, origin_distance

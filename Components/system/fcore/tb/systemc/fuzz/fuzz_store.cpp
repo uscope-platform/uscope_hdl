@@ -115,6 +115,11 @@ fuzz_store::fuzz_store(const std::string &path) {
             value INTEGER,
             channel INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS common_io(
+            program INTEGER REFERENCES programs(id),
+            cell INTEGER,
+            value INTEGER
+        );
         CREATE TABLE IF NOT EXISTS differences(
             program INTEGER REFERENCES programs(id),
             register INTEGER,
@@ -212,6 +217,11 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
     insert.step();
     const int64_t id = sqlite3_last_insert_rowid(database);
 
+    for(const auto &[cell, value] : program.common_io){
+        statement common(database, "INSERT INTO common_io(program, cell, value) VALUES(?, ?, ?)");
+        common.bind(1, id).bind(2, cell).bind(3, value);
+        common.step();
+    }
     for(size_t channel = 0; channel < program.inputs.size(); channel++){
         for(const auto &[reg, value] : program.inputs[channel]){
             statement input(database, "INSERT INTO inputs(program, register, value, channel) VALUES(?, ?, ?, ?)");
@@ -329,5 +339,8 @@ stored_program fuzz_store::load_program(int64_t id) {
         result.program.inputs.at(static_cast<size_t>(inputs.integer(2)))[static_cast<uint32_t>(inputs.integer(0))] =
             static_cast<uint32_t>(inputs.integer(1));
     }
+    statement common(database, "SELECT cell, value FROM common_io WHERE program = ?");
+    common.bind(1, id);
+    while(common.step()) result.program.common_io[static_cast<uint32_t>(common.integer(0))] = static_cast<uint32_t>(common.integer(1));
     return result;
 }
