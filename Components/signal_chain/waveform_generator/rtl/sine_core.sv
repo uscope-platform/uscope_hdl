@@ -21,7 +21,6 @@ module sine_core #(
     string OUTPUT_TYPE = "RAW"
 )(
     input wire clock,
-    input wire reset,
     input wire trigger,
     input wire [31:0] parameters[N_PARAMETERS-1:0],
     axi_stream.master data_out
@@ -50,23 +49,23 @@ module sine_core #(
         data_out.user = 0;
     end
 
-    reg enabled = 0;
-
     reg [PHASE_ACCUMULATOR_WIDTH-1:0] angle = 0;
     wire [$bits(data_out.data)-1:0] raw_cos, raw_cos_next;
-    reg [$bits(data_out.data)-1:0] cos_out;
 
     reg [lut_angle_width-1:0] lut_angle;
     reg [1:0] interpolation_angle;
     wire signed [$bits(data_out.data)-1:0] refined_out;
     reg signed [$bits(data_out.data)-1:0] latched_cos_out;
  
+
+     wire [PHASE_ACCUMULATOR_WIDTH-1:0] shifted_angle = angle + phase[PHASE_ACCUMULATOR_WIDTH-1:0];
+
     always_comb begin
         if(OUTPUT_TYPE == "INTERPOLATED")begin
-            lut_angle = angle[PHASE_ACCUMULATOR_WIDTH-1:2];
-            interpolation_angle = angle[LUT_ADDRESS_LSB-1 -: 2];
+            lut_angle = shifted_angle[PHASE_ACCUMULATOR_WIDTH-1:2];
+            interpolation_angle = shifted_angle[LUT_ADDRESS_LSB-1 -: 2];
         end else begin
-            lut_angle = angle [PHASE_ACCUMULATOR_WIDTH-1:0];
+            lut_angle = shifted_angle [PHASE_ACCUMULATOR_WIDTH-1:0];
         end
     end
 
@@ -76,12 +75,10 @@ module sine_core #(
 
     always_ff@(posedge clock) begin
         if(trigger)begin
-            enabled <= 1;
             angle <= angle + phase_word;
             unscaled_out.valid <= 1;
         end else begin
             unscaled_out.valid <= 0;
-            enabled <= 0;
         end
         latched_cos_out <= raw_cos;
     end

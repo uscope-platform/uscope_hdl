@@ -26,9 +26,9 @@ module interpolating_enhancer #(
 
     always_ff @(posedge clock)begin
         case (selector)
-            0 : cos_out <= cos;
-            1 : cos_out <= (cos*3 + cos_next)/4;
-            2 : cos_out <= (cos + cos_next)/2;
+            0 : cos_out = cos;
+            1 : cos_out = (cos*3 + cos_next)/4;
+            2 : cos_out = (cos + cos_next)/2;
             3 : cos_out = (cos + cos_next*3)/4;
         endcase
 

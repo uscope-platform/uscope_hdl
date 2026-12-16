@@ -25,6 +25,7 @@ public:
         dut.phase_word(phase_word);
         dut.amplitude(amplitude);
         dut.dc_offset(dc_offset);
+        dut.initial_phase(initial_phase);
         dut.out_valid(out_valid);
         dut.out_data(out_data);
     }
@@ -33,6 +34,7 @@ public:
         reset_dut();
         amplitude.write(800000); // gain of 1.0
         dc_offset.write(10000);
+        initial_phase.write(8192*2);
 
         // four periods of a 16 bit angle advancing by the word on every trigger
         for (uint32_t word : {64u, 256u, 1024u}) {
@@ -53,7 +55,7 @@ private:
     static constexpr int trigger_period = 100;
 
     sc_signal<bool> trigger, out_valid;
-    sc_signal<uint32_t> phase_word, amplitude, dc_offset, out_data;
+    sc_signal<uint32_t> phase_word, amplitude, dc_offset,initial_phase, out_data;
 };
 
 SCTB_MAIN(sine_core_tb)

@@ -22,13 +22,14 @@ module sine_core_shim (
     input wire trigger,
     input wire [31:0] phase_word,
     input wire [31:0] amplitude,
+    input wire [31:0] initial_phase,
     input wire [31:0] dc_offset,
     output wire out_valid,
     output wire [23:0] out_data
 );
 
     wire [31:0] parameters[15:0];
-    assign parameters = '{0: dc_offset, 1: amplitude, 2: phase_word, default: 32'd0};
+    assign parameters = '{0: dc_offset, 1: amplitude, 2: phase_word, 3:initial_phase, default: 32'd0};
 
     axi_stream #(.DATA_WIDTH(24)) data_out();
     assign data_out.ready = 1'b1;
@@ -39,7 +40,6 @@ module sine_core_shim (
         .OUTPUT_TYPE("INTERPOLATED")
     )dut (
         .clock(clock),
-        .reset(reset),
         .trigger(trigger),
         .parameters(parameters),
         .data_out(data_out)
