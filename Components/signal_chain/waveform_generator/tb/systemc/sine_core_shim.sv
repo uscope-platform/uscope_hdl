@@ -24,13 +24,13 @@ module sine_core_shim (
     input wire [31:0] amplitude,
     input wire [31:0] dc_offset,
     output wire out_valid,
-    output wire [15:0] out_data
+    output wire [23:0] out_data
 );
 
     wire [31:0] parameters[15:0];
     assign parameters = '{0: dc_offset, 1: amplitude, 2: phase_word, default: 32'd0};
 
-    axi_stream data_out();
+    axi_stream #(.DATA_WIDTH(24)) data_out();
     assign data_out.ready = 1'b1;
     assign out_valid = data_out.valid;
     assign out_data = data_out.data;

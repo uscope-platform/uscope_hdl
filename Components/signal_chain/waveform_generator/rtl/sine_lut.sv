@@ -69,17 +69,17 @@ module sine_lut #(
 
     always_comb begin
         case (sector)
-            0 : cos <= rom[scaled_angle];
-            1 : cos <= -$signed(mirror_value);
-            2 : cos <= -$signed(rom[scaled_angle]);
-            3 : cos <= mirror_value;
+            0 : cos = rom[scaled_angle];
+            1 : cos = -$signed(mirror_value);
+            2 : cos = -$signed(rom[scaled_angle]);
+            3 : cos = mirror_value;
         endcase
 
         case (sector_next)
-            0 : cos_next <= rom[scaled_angle_next];
-            1 : cos_next <= -$signed(mirror_value_next);
-            2 : cos_next <= -$signed(rom[scaled_angle_next]);
-            3 : cos_next <= mirror_value_next;
+            0 : cos_next = rom[scaled_angle_next];
+            1 : cos_next = -$signed(mirror_value_next);
+            2 : cos_next = -$signed(rom[scaled_angle_next]);
+            3 : cos_next = mirror_value_next;
         endcase
     end
 

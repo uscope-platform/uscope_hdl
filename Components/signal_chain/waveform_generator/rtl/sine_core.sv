@@ -27,6 +27,8 @@ module sine_core #(
     axi_stream.master data_out
 );
 
+    localparam integer LUT_DEPTH = 256;
+    localparam LUT_ADDRESS_LSB = PHASE_ACCUMULATOR_WIDTH - 2 - $clog2(LUT_DEPTH); // The position of least significant bit of the LUT address, before the interpolator bits depends on how granular it is
 
     localparam integer lut_angle_width = OUTPUT_TYPE == "RAW" ? PHASE_ACCUMULATOR_WIDTH : PHASE_ACCUMULATOR_WIDTH-2;
 
@@ -51,26 +53,26 @@ module sine_core #(
     reg enabled = 0;
 
     reg [PHASE_ACCUMULATOR_WIDTH-1:0] angle = 0;
-    wire [15:0] raw_cos, raw_cos_next;
-    reg [15:0] cos_out;
+    wire [$bits(data_out.data)-1:0] raw_cos, raw_cos_next;
+    reg [$bits(data_out.data)-1:0] cos_out;
 
     reg [lut_angle_width-1:0] lut_angle;
     reg [1:0] interpolation_angle;
-    wire signed [15:0] refined_out;
-    reg signed [15:0] latched_cos_out;
+    wire signed [$bits(data_out.data)-1:0] refined_out;
+    reg signed [$bits(data_out.data)-1:0] latched_cos_out;
  
     always_comb begin
         if(OUTPUT_TYPE == "INTERPOLATED")begin
-            lut_angle <= angle[PHASE_ACCUMULATOR_WIDTH-1:2];
-            interpolation_angle <= angle[5:4];
+            lut_angle = angle[PHASE_ACCUMULATOR_WIDTH-1:2];
+            interpolation_angle = angle[LUT_ADDRESS_LSB-1 -: 2];
         end else begin
-            lut_angle <= angle [PHASE_ACCUMULATOR_WIDTH-1:0];
+            lut_angle = angle [PHASE_ACCUMULATOR_WIDTH-1:0];
         end
     end
 
    
 
-    axi_stream #(.DATA_WIDTH(16)) unscaled_out();
+    axi_stream #(.DATA_WIDTH($bits(data_out.data))) unscaled_out();
 
     always_ff@(posedge clock) begin
         if(trigger)begin
@@ -91,16 +93,16 @@ module sine_core #(
 
     signal_scaler scaler (
         .clock(clock),
-        .amplitude(amplitude[15:0]),
-        .dc_offset(dc_offset[15:0]),
+        .amplitude(amplitude[$bits(data_out.data)-1:0]),
+        .dc_offset(dc_offset[$bits(data_out.data)-1:0]),
         .in(unscaled_out),
         .out(data_out)
     );
 
     sine_lut #(
-        .LUT_DEPTH(256),
+        .LUT_DEPTH(LUT_DEPTH),
         .INPUT_DATA_WIDTH(lut_angle_width),
-        .OUTPUT_WIDTH(16)
+        .OUTPUT_WIDTH($bits(data_out.data))
     )lut (
         .angle(lut_angle),
         .cos(raw_cos),
@@ -108,7 +110,7 @@ module sine_core #(
     );
 
     interpolating_enhancer #(
-        .DATA_WIDTH(16)
+        .DATA_WIDTH($bits(data_out.data))
     )interpolation(
         .clock(clock),
         .cos(raw_cos),

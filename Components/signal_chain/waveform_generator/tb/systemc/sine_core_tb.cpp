@@ -31,8 +31,8 @@ public:
 
     void run() override {
         reset_dut();
-        amplitude.write(32768*0.8); // gain of 1.0
-        dc_offset.write(100);
+        amplitude.write(800000); // gain of 1.0
+        dc_offset.write(10000);
 
         // four periods of a 16 bit angle advancing by the word on every trigger
         for (uint32_t word : {64u, 256u, 1024u}) {
