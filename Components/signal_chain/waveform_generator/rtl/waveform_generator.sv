@@ -58,9 +58,9 @@ module waveform_generator #(
     reg [31:0] parameters[N_OUTPUTS][N_PARAMETERS-1:0] = '{default:0};
 
 
-    axi_stream square_out[N_OUTPUTS]();
-    axi_stream sine_out[N_OUTPUTS]();
-    axi_stream triangle_out[N_OUTPUTS]();
+    axi_stream #(.DATA_WIDTH($bits(data_out.data))) square_out[N_OUTPUTS]();
+    axi_stream #(.DATA_WIDTH($bits(data_out.data))) sine_out[N_OUTPUTS]();
+    axi_stream #(.DATA_WIDTH($bits(data_out.data))) triangle_out[N_OUTPUTS]();
 
     axi_stream channel_out [N_OUTPUTS]();
 
@@ -98,7 +98,6 @@ module waveform_generator #(
                 .TIMEBASE_WIDTH(TIMEBASE_WIDTH)
             )sine_gen(
                 .clock(clock),
-                .reset(reset),
                 .trigger(trigger & registers.active_channels>output_idx),
                 .parameters(parameters[output_idx]),
                 .data_out(sine_out[output_idx])
@@ -117,7 +116,7 @@ module waveform_generator #(
 
             axi_stream_mux #(
                 .N_STREAMS(3),
-                .DATA_WIDTH(32),
+                .DATA_WIDTH($bits(data_out.data)),
                 .DEST_WIDTH(32),
                 .USER_WIDTH(32),
                 .BUFFERED(0)
@@ -135,8 +134,8 @@ module waveform_generator #(
     axi_stream serialized_out();
 
     axi_stream_combiner #(
-        .INPUT_DATA_WIDTH(32),
-        .OUTPUT_DATA_WIDTH(32),
+        .INPUT_DATA_WIDTH($bits(data_out.data)),
+        .OUTPUT_DATA_WIDTH($bits(data_out.data)),
         .DEST_WIDTH(32),
         .USER_WIDTH(32),
         .N_STREAMS(N_OUTPUTS)
@@ -163,6 +162,7 @@ module waveform_generator #(
         end else begin
             if(tlast_counter == registers.active_channels-1) begin
                 data_out.tlast <= 1;
+                tlast_counter <= 0;
             end else begin
                 tlast_counter <= tlast_counter+1;
             end
