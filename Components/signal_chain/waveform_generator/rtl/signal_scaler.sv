@@ -31,6 +31,7 @@ module signal_scaler(
     always_ff @(posedge clock) begin
         product <= $signed(in.data) * amplitude;
         out.valid <= in.valid;
+        out.tlast <= in.tlast;
     end
 
     wire signed [$bits(in.data)-1:0] scaled = product[2*$bits(in.data)-2 -: $bits(in.data)];

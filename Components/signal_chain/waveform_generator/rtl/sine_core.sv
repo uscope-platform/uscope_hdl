@@ -45,7 +45,6 @@ module sine_core #(
 
     initial begin
         data_out.dest = 0;
-        data_out.tlast = 0;
         data_out.user = 0;
     end
 
@@ -77,8 +76,10 @@ module sine_core #(
         if(trigger)begin
             angle <= angle + phase_word;
             unscaled_out.valid <= 1;
+            unscaled_out.tlast <= 1;
         end else begin
             unscaled_out.valid <= 0;
+            unscaled_out.tlast <= 0;
         end
         latched_cos_out <= raw_cos;
     end
