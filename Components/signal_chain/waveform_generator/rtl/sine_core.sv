@@ -16,7 +16,9 @@
 `timescale 10ns / 1ns
 module sine_core #(
     integer N_PARAMETERS = 16,
-    integer TIMEBASE_WIDTH = 24
+    integer PHASE_ACCUMULATOR_WIDTH = 16,
+    integer TIMEBASE_WIDTH = 24,
+    string OUTPUT_TYPE = "RAW"
 )(
     input wire clock,
     input wire reset,
@@ -26,48 +28,81 @@ module sine_core #(
 );
 
 
+    localparam integer lut_angle_width = OUTPUT_TYPE == "RAW" ? PHASE_ACCUMULATOR_WIDTH : PHASE_ACCUMULATOR_WIDTH-2;
+
     wire [31:0] dc_offset;
     assign dc_offset = parameters[0];
 
     wire [31:0] amplitude;
     assign amplitude = parameters[1];
 
-    wire [31:0] frequency;
-    assign frequency = parameters[2];
+    wire [31:0] phase_word;
+    assign phase_word = parameters[2];
 
     wire [31:0] phase;
     assign phase = parameters[3];
 
     initial begin
-        data_out.data = 0;
         data_out.dest = 0;
         data_out.tlast = 0;
-        data_out.valid = 0;
         data_out.user = 0;
     end
 
     reg enabled = 0;
 
-    reg [15:0] angle = 0;
-    wire [15:0] raw_cos, raw_cos_next, refined_out;
+    reg [PHASE_ACCUMULATOR_WIDTH-1:0] angle = 0;
+    wire [15:0] raw_cos, raw_cos_next;
     reg [15:0] cos_out;
 
-    always_ff@(posedge clock) begin
-        if(trigger) enabled <= 1;
-        if(enabled)begin
-            angle <= angle + 1;
-            data_out.valid <= 1;
+    reg [lut_angle_width-1:0] lut_angle;
+    reg [1:0] interpolation_angle;
+    wire signed [15:0] refined_out;
+    reg signed [15:0] latched_cos_out;
+ 
+    always_comb begin
+        if(OUTPUT_TYPE == "INTERPOLATED")begin
+            lut_angle <= angle[PHASE_ACCUMULATOR_WIDTH-1:2];
+            interpolation_angle <= angle[5:4];
+        end else begin
+            lut_angle <= angle [PHASE_ACCUMULATOR_WIDTH-1:0];
         end
-        data_out.data <= {{16{raw_cos[15]}}, raw_cos};
-        //data_out.data <= {{16{refined_out[15]}}, refined_out};
     end
+
+   
+
+    axi_stream #(.DATA_WIDTH(16)) unscaled_out();
+
+    always_ff@(posedge clock) begin
+        if(trigger)begin
+            enabled <= 1;
+            angle <= angle + phase_word;
+            unscaled_out.valid <= 1;
+        end else begin
+            unscaled_out.valid <= 0;
+            enabled <= 0;
+        end
+        latched_cos_out <= raw_cos;
+    end
+
+
+
+    assign unscaled_out.data = OUTPUT_TYPE == "INTERPOLATED" ? refined_out : latched_cos_out;
+
+
+    signal_scaler scaler (
+        .clock(clock),
+        .amplitude(amplitude[15:0]),
+        .dc_offset(dc_offset[15:0]),
+        .in(unscaled_out),
+        .out(data_out)
+    );
 
     sine_lut #(
         .LUT_DEPTH(256),
-        .INPUT_DATA_WIDTH(14),
+        .INPUT_DATA_WIDTH(lut_angle_width),
         .OUTPUT_WIDTH(16)
-    )lut_9(
-        .angle(angle[15:2]),
+    )lut (
+        .angle(lut_angle),
         .cos(raw_cos),
         .cos_next(raw_cos_next)
     );
@@ -78,7 +113,7 @@ module sine_core #(
         .clock(clock),
         .cos(raw_cos),
         .cos_next(raw_cos_next),
-        .selector(angle[1:0]),
+        .selector(interpolation_angle),
         .cos_out(refined_out)
     );
 

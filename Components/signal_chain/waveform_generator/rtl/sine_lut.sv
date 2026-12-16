@@ -31,8 +31,10 @@ module sine_lut #(
     end
 
 
+    // one table entry ahead of angle, for the interpolation
     wire [INPUT_DATA_WIDTH-1:0] angle_next;
-    assign angle_next = angle + 1;
+    assign angle_next = angle + (1 << (INPUT_DATA_WIDTH-2-$clog2(LUT_DEPTH)));
+
     logic [$clog2(LUT_DEPTH)-1:0] scaled_angle;
     logic [$clog2(LUT_DEPTH)-1:0] scaled_angle_next;
     assign scaled_angle = angle >> (INPUT_DATA_WIDTH-2-$clog2(LUT_DEPTH));
@@ -41,13 +43,24 @@ module sine_lut #(
     logic [OUTPUT_WIDTH-1:0] rom [0:LUT_DEPTH-1];
 
     initial begin
+        real init_angle;
+        real value;
+        int scaled;
         for (int i = 0; i < LUT_DEPTH; i++) begin
-            real init_angle = i * STEP;
-            real value = $cos(init_angle);
-            int scaled = $rtoi(value * (1 << (OUTPUT_WIDTH-1))-1);
+            init_angle = i * STEP;
+            value = $cos(init_angle);
+            scaled = $rtoi(value * (1 << (OUTPUT_WIDTH-1))-1);
             rom[i] = scaled[OUTPUT_WIDTH-1:0];
         end
     end
+
+    // the mirrored quadrants read the table backwards: entry LUT_DEPTH-scaled_angle, whose index wraps to 0
+    // when scaled_angle is 0. That one is cos(90 deg), which is not in the table
+    wire [$clog2(LUT_DEPTH)-1:0] mirrored      = -scaled_angle;
+    wire [$clog2(LUT_DEPTH)-1:0] mirrored_next = -scaled_angle_next;
+
+    wire [OUTPUT_WIDTH-1:0] mirror_value      = scaled_angle      == 0 ? '0 : rom[mirrored];
+    wire [OUTPUT_WIDTH-1:0] mirror_value_next = scaled_angle_next == 0 ? '0 : rom[mirrored_next];
 
     logic [1:0] sector;
     assign sector = angle[INPUT_DATA_WIDTH-1:INPUT_DATA_WIDTH-2];
@@ -57,16 +70,16 @@ module sine_lut #(
     always_comb begin
         case (sector)
             0 : cos <= rom[scaled_angle];
-            1 : cos <= -$signed(rom[(LUT_DEPTH-1)-scaled_angle]);
+            1 : cos <= -$signed(mirror_value);
             2 : cos <= -$signed(rom[scaled_angle]);
-            3 : cos <= rom[(LUT_DEPTH-1)-scaled_angle];
+            3 : cos <= mirror_value;
         endcase
 
         case (sector_next)
             0 : cos_next <= rom[scaled_angle_next];
-            1 : cos_next <= -$signed(rom[(LUT_DEPTH-1)-scaled_angle_next]);
+            1 : cos_next <= -$signed(mirror_value_next);
             2 : cos_next <= -$signed(rom[scaled_angle_next]);
-            3 : cos_next <= rom[(LUT_DEPTH-1)-scaled_angle_next];
+            3 : cos_next <= mirror_value_next;
         endcase
     end
 

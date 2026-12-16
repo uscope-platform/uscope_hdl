@@ -23,6 +23,7 @@ project(uscope_hdl_testbenches CXX)
 enable_testing()
 include(systemc/cmake/sctb.cmake)
 
+add_subdirectory(Components/signal_chain/waveform_generator/tb/systemc)
 add_subdirectory(Components/system/axi_full/axi_watchdog/tb/systemc)
 add_subdirectory(Components/system/axi_lite/arbiter/tb/systemc)
 add_subdirectory(Components/system/axi_lite/crossbar/tb/systemc)
