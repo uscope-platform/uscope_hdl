@@ -20,3 +20,21 @@ sctb_add_test(sine_core
         ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/interpolating_enhancer.sv
         ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/signal_scaler.sv
         ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/sine_core.sv)
+
+sctb_add_test(waveform_generator
+    SOURCES waveform_generator_tb.cpp
+    TOP waveform_generator_shim
+    RTL
+        ${SCTB_COMPONENTS}/system/axi_lite/skid_buffer/rtl/axil_skid_buffer.sv
+        ${SCTB_COMPONENTS}/system/axi_lite/simple_register_cu/rtl/axil_simple_register_cu.sv
+        ${SCTB_COMPONENTS}/system/axi_stream/fifo/rtl/axis_fifo.sv
+        ${SCTB_COMPONENTS}/system/axi_stream/fifo/rtl/axis_fifo_xpm.sv
+        ${SCTB_COMPONENTS}/system/axi_stream/mux/rtl/axi_stream_mux.sv
+        ${SCTB_COMPONENTS}/system/axi_stream/combiner/rtl/axi_stream_combiner.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/sine_lut.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/interpolating_enhancer.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/signal_scaler.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/sine_core.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/square_core.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/triangle_core.sv
+        ${SCTB_COMPONENTS}/signal_chain/waveform_generator/rtl/waveform_generator.sv)

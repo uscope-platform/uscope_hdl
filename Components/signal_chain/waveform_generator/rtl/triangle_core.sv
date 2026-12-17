@@ -27,45 +27,44 @@ module triangle_core #(
 );
 
 
-    wire [31:0] dc_offset;
+    wire signed [31:0] dc_offset;
     assign dc_offset = parameters[0];
 
-    wire [31:0] amplitude;
-    assign amplitude = parameters[1];
-
     wire [31:0] period;
-    assign period = parameters[2];
+    assign period = parameters[1];
 
     wire [31:0] phase;
-    assign phase = parameters[3];
-
-    wire [31:0] duty;
-    assign duty = parameters[4];
+    assign phase = parameters[2];
 
     wire [31:0] ramp_increment;
-    assign ramp_increment = parameters[5];
+    assign ramp_increment = parameters[3];
 
     wire [31:0] dest_out;
-    assign dest_out = parameters[6];
+    assign dest_out = parameters[4];
 
     wire [31:0] user_out;
-    assign user_out = parameters[7];
+    assign user_out = parameters[5];
 
 
     reg[TIMEBASE_WIDTH-1:0] generator_counter = 0;
     reg running = 0;
 
     initial begin
-        data_out.data = 0;
         data_out.dest = 0;
         data_out.tlast = 0;
         data_out.valid = 0;
         data_out.user = 0;
     end
 
+    enum reg { 
+        rising = 0,
+        falling = 1
+    } core_state = rising;
 
-    wire down_ramp;
-    assign down_ramp = generator_counter > duty-1;
+    always_comb begin
+        if(core_state == rising) data_out.data = generator_counter+ dc_offset;
+        else data_out.data = period-1-generator_counter + dc_offset;
+    end
 
     always_ff@(posedge clock)begin
         data_out.tlast <= 0;
@@ -77,16 +76,13 @@ module triangle_core #(
             generator_counter <= phase;
         end else begin
             if(trigger)begin
-                if(generator_counter==period-1)begin
+                if(generator_counter + ramp_increment >= period) begin
                     generator_counter <= 0;
+                    core_state <= rising;
                 end else begin
-                    if(down_ramp) begin
-                        generator_counter <= generator_counter-ramp_increment;
-                    end else begin
-                        generator_counter <= generator_counter+ramp_increment;
-                    end
+                    generator_counter <= generator_counter + ramp_increment;
+                    core_state <= (generator_counter + ramp_increment >= period/2) ? falling : rising;
                 end
-                data_out.data <= generator_counter;
                 data_out.dest <= dest_out;
                 data_out.user <= user_out;
                 data_out.valid <= 1;
@@ -96,9 +92,5 @@ module triangle_core #(
         end
     end
 
-
-    always_comb begin
-
-    end
 
 endmodule

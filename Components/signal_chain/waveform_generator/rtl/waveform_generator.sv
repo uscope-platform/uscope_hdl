@@ -16,6 +16,7 @@
 `timescale 10ns / 1ns
 module waveform_generator #(
     parameter int N_OUTPUTS = 2,
+    string SINE_OUTPUT_TYPE = "RAW",
     int TIMEBASE_WIDTH = 24
 )(
     input wire clock,
@@ -28,12 +29,15 @@ module waveform_generator #(
 
     localparam int N_PARAMETERS = 10;
 
-    typedef struct {
+    typedef struct packed {
         reg [15:0] rsvd_1; reg [15:0] active_channels;
         reg [29:0] rsvd_2; reg [1:0] shape;
         reg [23:0] rsvd_3; reg [7:0] output_selector;
-        reg [31:0] parameters [N_PARAMETERS];
+        reg [0:N_PARAMETERS-1][31:0] parameters;
     } waveform_generator_registers;
+
+    // a typed constant, Verilator can not take the pattern directly in the parameter list
+    localparam waveform_generator_registers TRIGGERS = '{active_channels: 1, default: 0};
     
     waveform_generator_registers registers;
 
@@ -43,7 +47,7 @@ module waveform_generator #(
         .READ_TYPE(waveform_generator_registers),
         .WRITE_TYPE(waveform_generator_registers),
         .ADDRESS_MASK('hff),
-        .TRIGGER_MASK('{active_channels: 1, default: 0})
+        .TRIGGER_MASK(TRIGGERS)
     ) CU (
         .clock(clock),
         .reset(reset),
@@ -58,9 +62,6 @@ module waveform_generator #(
     reg [31:0] parameters[N_OUTPUTS][N_PARAMETERS-1:0] = '{default:0};
 
 
-    axi_stream #(.DATA_WIDTH($bits(data_out.data))) square_out[N_OUTPUTS]();
-    axi_stream #(.DATA_WIDTH($bits(data_out.data))) sine_out[N_OUTPUTS]();
-    axi_stream #(.DATA_WIDTH($bits(data_out.data))) triangle_out[N_OUTPUTS]();
 
     axi_stream channel_out [N_OUTPUTS]();
 
@@ -82,6 +83,9 @@ module waveform_generator #(
 
         for (output_idx = 0; output_idx<N_OUTPUTS; output_idx++) begin
 
+            // indexed by shape: 0 square, 1 sine, 2 triangle
+            axi_stream #(.DATA_WIDTH($bits(data_out.data))) shapes[3]();
+
             square_core #(
                 .N_PARAMETERS(N_PARAMETERS),
                 .TIMEBASE_WIDTH(TIMEBASE_WIDTH)
@@ -90,17 +94,18 @@ module waveform_generator #(
                 .reset(reset),
                 .trigger(trigger & registers.active_channels>output_idx),
                 .parameters(parameters[output_idx]),
-                .data_out(square_out[output_idx])
+                .data_out(shapes[0])
             );
 
             sine_core #(
                 .N_PARAMETERS(N_PARAMETERS),
+                .OUTPUT_TYPE(SINE_OUTPUT_TYPE),
                 .TIMEBASE_WIDTH(TIMEBASE_WIDTH)
             )sine_gen(
                 .clock(clock),
                 .trigger(trigger & registers.active_channels>output_idx),
                 .parameters(parameters[output_idx]),
-                .data_out(sine_out[output_idx])
+                .data_out(shapes[1])
             );
 
             triangle_core #(
@@ -111,7 +116,7 @@ module waveform_generator #(
                 .reset(reset),
                 .trigger(trigger & registers.active_channels>output_idx),
                 .parameters(parameters[output_idx]),
-                .data_out(triangle_out[output_idx])
+                .data_out(shapes[2])
             );
 
             axi_stream_mux #(
@@ -124,7 +129,7 @@ module waveform_generator #(
                 .clock(clock),
                 .reset(reset),
                 .address(shape[output_idx]),
-                .stream_in('{square_out[output_idx], sine_out[output_idx], triangle_out[output_idx]}),
+                .stream_in(shapes),
                 .stream_out(channel_out[output_idx])
             );
         end
