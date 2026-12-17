@@ -185,7 +185,7 @@ endmodule
             {
                 "name": "enable",
                 "n_regs": ["1"],
-                "description": "Write 1 to a bit in this register to enable the corresponding channel",
+                "description": "Number of active channels: channels 0 to n-1 run and the rest are idle.",
                 "direction": "RW",
                 "fields":[]
             },
