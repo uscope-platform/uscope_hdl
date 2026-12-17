@@ -37,16 +37,15 @@ public:
 
         // sine: dc offset, amplitude (32768 is 1.0), phase word, phase
         configure(0, sine, {0, 32768, 256, 0});
-        // (a t_delay of 0 leaves the square counter past the period, so it is 1)
         // square: v_on, v_off, t_delay, t_on and period in clock cycles, dest, user
-        configure(1, square, {10000, static_cast<uint32_t>(-10000), 1, 5000, 25600, 1, 0});
+        configure(1, square, {10000, static_cast<uint32_t>(-10000), 0, 5000, 25600, 1, 0});
 
         // triangle: dc offset, period, start value, increment per trigger, dest, user
         configure(2, triangle, {static_cast<uint32_t>(-50), 32700, 0, 50, 2, 0});
 
         generate_samples(1024);
 
-        configure(1, square, {10000, static_cast<uint32_t>(-10000), 1, 6400, 25600, 1, 0});
+        configure(1, square, {10000, static_cast<uint32_t>(-10000), 1, 19200, 25600, 1, 0});
 
         generate_samples(1024);
 

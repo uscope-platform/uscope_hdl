@@ -64,7 +64,7 @@ module square_core #(
     assign t_off = period - t_on;
 
     wire output_status;
-    assign output_status = running & (generator_counter > t_on);
+    assign output_status = generator_counter >= t_on;
 
     always_ff@(posedge clock)begin
 
@@ -79,8 +79,13 @@ module square_core #(
                 data_out.tlast <= 1;
                 data_out.valid <= 1;
             end
-            if(period>=t_delay)generator_counter <= period- t_delay;
-            else generator_counter <= period;
+            if(t_delay == 0) 
+                generator_counter <= 0;
+            else if(period>=t_delay) 
+                generator_counter <= period- t_delay;
+            else
+                generator_counter <= period-1;
+
         end else begin
             if(generator_counter==period-1)begin
                 generator_counter <= 0;
@@ -89,7 +94,7 @@ module square_core #(
             end
 
             if(trigger)begin
-                data_out.data <= output_status ? v_on : v_off;
+                data_out.data <= output_status ? v_off : v_on;
                 data_out.dest <= dest_out;
                 data_out.user <= user_out;
                 data_out.tlast <= 1;
