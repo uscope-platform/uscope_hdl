@@ -180,8 +180,12 @@ module fCore_FP_ALU #(
                 .operand_a(operand_a),
                 .result(reciprocal_result)
             );
-
-        end 
+        end else begin
+            assign reciprocal_result.valid = 0;
+            assign reciprocal_result.data = 0;
+            assign reciprocal_result.user = 0;
+            assign reciprocal_result.dest = 0;
+        end
         
     endgenerate  
 
@@ -243,10 +247,15 @@ module fCore_FP_ALU #(
                 if(operand_a.valid & csel_enable)begin
                     csel_result.valid <= 1;
                     csel_result.user <= operand_a.user;
-                    csel_result.data <= flag_in ? operand_a.data : operand_b.data;  
+                    csel_result.data <= flag_in ? operand_a.data : operand_b.data;
                 end
             end
 
+        end else begin
+            assign csel_result.valid = 0;
+            assign csel_result.data = 0;
+            assign csel_result.user = 0;
+            assign csel_result.dest = 0;
         end
     endgenerate
 
@@ -262,8 +271,13 @@ module fCore_FP_ALU #(
                 .operand_a(operand_a),
                 .operand_b(operand_b),
                 .operation(operation),
-                .result(logic_result) 
+                .result(logic_result)
             );
+        end else begin
+            assign logic_result.valid = 0;
+            assign logic_result.data = 0;
+            assign logic_result.user = 0;
+            assign logic_result.dest = 0;
         end
     endgenerate
     ////////////////////////////////////////////////
@@ -280,8 +294,14 @@ module fCore_FP_ALU #(
                 .operand_b(operand_b),
                 .flag_in(flag_in),
                 .operation(operation),
-                .result(bitmanip_result) 
+                .result(bitmanip_result)
             );
+        end else begin
+            // an undriven valid is X, and the combiner ORs all of them: the result valid would be X forever
+            assign bitmanip_result.valid = 0;
+            assign bitmanip_result.data = 0;
+            assign bitmanip_result.user = 0;
+            assign bitmanip_result.dest = 0;
         end
     endgenerate
 
