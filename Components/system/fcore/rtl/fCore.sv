@@ -358,7 +358,6 @@ module fCore #(
     fCore_flagRegisters #(
         .N_REGISTERS(N_FLAGS), 
         .N_CHANNELS(MAX_CHANNELS),
-        .REG_ADDR_WIDTH(BASE_REG_ADDR_WIDTH),
         .ENABLE_DEBUG_INTERFACE(ENABLE_DEBUG_INTERFACE)
     )flags_registers(
         .clock(clock),

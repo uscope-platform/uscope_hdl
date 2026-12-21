@@ -47,6 +47,7 @@ module fCore_compare_unit #(
     reg [31:0] s1_operand_b;
     reg [31:0] s1_operation;
     reg [31:0] s1_user;
+    reg [31:0] s1_flag;
 
     always_ff @(posedge clock) begin
         stage_1_valid <= operand_a.valid && enable;
@@ -54,6 +55,7 @@ module fCore_compare_unit #(
         s1_operand_b <= operand_b.data;
         s1_operation <= operation.data;
         s1_user <= operand_a.user;
+        s1_flag <= operand_b.user;
     end
 
     // floats are sign and magnitude: comparing them as signed integers gets the order of two negative ones backwards
@@ -63,6 +65,7 @@ module fCore_compare_unit #(
     always_ff @(posedge clock) begin
         result.valid <= 0;
         result.user <= 0;
+        result.dest <= 0;
         result.data <= 0;
         if(stage_1_valid)begin
             case(s1_operation)
@@ -96,6 +99,8 @@ module fCore_compare_unit #(
                 end
             endcase
             result.user <= s1_user;
+            // the flag the result goes to: flag 0 means the result is written to the register in user instead
+            result.dest <= s1_flag;
             result.valid <= 1;
         end
     end

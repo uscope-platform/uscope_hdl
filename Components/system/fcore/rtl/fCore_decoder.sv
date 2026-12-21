@@ -179,7 +179,7 @@ module fCore_decoder #(
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= {channel_address, flag_sel}; // the flag the result goes to, 0 is the register in alu_dest
                     operand_b_if.valid <= 1;
                     operation_if.data <= 'b100100;
                     operation_if.valid <= 1;
@@ -191,7 +191,7 @@ module fCore_decoder #(
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= {channel_address, flag_sel}; // the flag the result goes to, 0 is the register in alu_dest
                     operand_b_if.valid <= 1;
                     operation_if.data <= 'b011100;
                     operation_if.valid <= 1;
@@ -203,7 +203,7 @@ module fCore_decoder #(
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= {channel_address, flag_sel}; // the flag the result goes to, 0 is the register in alu_dest
                     operand_b_if.valid <= 1;
                     operation_if.data <= 'b010100;
                     operation_if.valid <= 1;
@@ -215,7 +215,7 @@ module fCore_decoder #(
                     operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1; 
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= {channel_address, flag_sel}; // the flag the result goes to, 0 is the register in alu_dest
                     operand_b_if.valid <= 1;
                     operation_if.data <= 'b101100;
                     operation_if.valid <= 1;

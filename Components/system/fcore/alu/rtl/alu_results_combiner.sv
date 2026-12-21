@@ -49,6 +49,14 @@ module alu_results_combiner #(
     assign abs_result.ready = 1'b1;
     assign csel_result.ready = 1'b1;
 
+    // a comparison names the flag it sets in its dest. Flag 0 is not a flag: the result then goes to the register in its
+    // user, otherwise it goes to the flag and not to the register
+    wire comparison_to_flag;
+    assign comparison_to_flag = comparison_result.dest[3:0] != 0;
+
+    wire comparison_to_register;
+    assign comparison_to_register = comparison_result.valid & ~comparison_to_flag;
+
     generate
         if(REGISTERED) begin
             always_ff@(posedge clock) begin
@@ -94,13 +102,13 @@ module alu_results_combiner #(
                     result.data <= logic_result.data;
                     result.dest <= logic_result.user;
                 end else if (comparison_result.valid) begin
-                    result.valid <= comparison_result.valid;
+                    result.valid <= ~comparison_to_flag;
                     result.user <= 0;
                     result.data <= comparison_result.data;
                     result.dest <= comparison_result.user;
-                    flags_results.valid <= comparison_result.valid;
+                    flags_results.valid <= comparison_to_flag;
                     flags_results.user <= 0;
-                    flags_results.dest <= comparison_result.user;
+                    flags_results.dest <= comparison_result.dest;
                     flags_results.data <= comparison_result.data;
                 end else if (load_result.valid) begin
                     result.valid <= load_result.valid;
@@ -129,10 +137,15 @@ module alu_results_combiner #(
             // The compiler never completes two operations in the same cycle, so at most one of the results is valid and
             // there is no priority to resolve: the result is the OR of the valid ones, which is much shallower than a chain of ifs
             assign result.valid = add_result.valid | mul_result.valid | rec_result.valid | fti_result.valid | itf_result.valid |
-                                  sat_result.valid | logic_result.valid | comparison_result.valid | load_result.valid |
+                                  sat_result.valid | logic_result.valid | comparison_to_register | load_result.valid |
                                   bitmanip_result.valid | abs_result.valid | csel_result.valid;
 
             assign result.user = 0;
+
+            assign flags_results.valid = comparison_result.valid & comparison_to_flag;
+            assign flags_results.user = 0;
+            assign flags_results.dest = comparison_result.dest;
+            assign flags_results.data = comparison_result.data;
 
             assign result.data = ({32{add_result.valid}} & add_result.data) |
                                  ({32{mul_result.valid}} & mul_result.data) |
@@ -141,7 +154,7 @@ module alu_results_combiner #(
                                  ({32{itf_result.valid}} & itf_result.data) |
                                  ({32{sat_result.valid}} & sat_result.data) |
                                  ({32{logic_result.valid}} & logic_result.data) |
-                                 ({32{comparison_result.valid}} & comparison_result.data) |
+                                 ({32{comparison_to_register}} & comparison_result.data) |
                                  ({32{load_result.valid}} & load_result.data) |
                                  ({32{bitmanip_result.valid}} & bitmanip_result.data) |
                                  ({32{abs_result.valid}} & abs_result.data) |
@@ -155,7 +168,7 @@ module alu_results_combiner #(
                                  ({32{itf_result.valid}} & itf_result.user) |
                                  ({32{sat_result.valid}} & sat_result.user) |
                                  ({32{logic_result.valid}} & logic_result.user) |
-                                 ({32{comparison_result.valid}} & comparison_result.user) |
+                                 ({32{comparison_to_register}} & comparison_result.user) |
                                  ({32{load_result.valid}} & load_result.dest) |
                                  ({32{bitmanip_result.valid}} & bitmanip_result.user) |
                                  ({32{abs_result.valid}} & abs_result.user) |
@@ -175,7 +188,7 @@ module alu_results_combiner #(
         itf_result.valid,
         sat_result.valid,
         logic_result.valid,
-        comparison_result.valid,
+        comparison_to_register,
         load_result.valid,
         bitmanip_result.valid,
         abs_result.valid,

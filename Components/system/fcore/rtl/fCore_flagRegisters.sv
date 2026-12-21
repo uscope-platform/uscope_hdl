@@ -18,7 +18,6 @@
 module fCore_flagRegisters #(
     integer N_REGISTERS = 16, 
     integer N_CHANNELS = 16,
-    integer REG_ADDR_WIDTH = 6,
     string ENABLE_DEBUG_INTERFACE = "FALSE"
 )(
     input wire clock,
@@ -32,17 +31,19 @@ module fCore_flagRegisters #(
 
     reg [N_REGISTERS*N_CHANNELS-1:0] flag_registers = '{default:0};
 
-    wire [$clog2(N_REGISTERS*N_CHANNELS)-1:0] flag_write_address;
-    assign flag_write_address = {(write_if.dest >> REG_ADDR_WIDTH), write_if.dest[3:0]};
 
     always_ff @(posedge clock)begin
         if(write_if.valid)begin
-            flag_registers[flag_write_address] <= write_if.data[0];
+            flag_registers[write_if.dest] <= write_if.data[0];
         end
     end
 
     always_comb begin
-        read_data <= flag_registers[read_addr];
+        if(read_addr[$clog2(N_REGISTERS)-1:0] == 0)begin
+            read_data <= 1;
+        end else begin
+            read_data <= flag_registers[read_addr];
+        end
     end
 
 
