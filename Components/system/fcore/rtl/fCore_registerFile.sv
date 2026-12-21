@@ -18,8 +18,7 @@
 module fCore_registerFile #(
     parameter REGISTER_WIDTH = 32,
     FILE_DEPTH = 12, 
-    REG_PER_CHANNEL = 16,
-    OP_C_ENABLED=0,
+    REG_PER_CHANNEL = 16, 
     EFI_IMPLEMENTED = 0,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE"
 )(
@@ -34,9 +33,6 @@ module fCore_registerFile #(
 
     input wire [$clog2(FILE_DEPTH)-1:0] read_addr_b,
     output reg [REGISTER_WIDTH-1:0] read_data_b,
-
-    input wire [$clog2(FILE_DEPTH)-1:0] read_addr_c,
-    output reg [REGISTER_WIDTH-1:0] read_data_c,
 
     input wire [$clog2(FILE_DEPTH)-1:0] dma_read_addr,
     output reg [REGISTER_WIDTH-1:0] dma_read_data,
@@ -90,39 +86,6 @@ module fCore_registerFile #(
         .we_a(ram_write_if.valid),
         .en_b(1'b1)
     );
-
-    generate
-
-
-        if(OP_C_ENABLED==1) begin
-        
-            reg [REGISTER_WIDTH-1:0] ram_c_read_data;
-            reg [$clog2(FILE_DEPTH)-1:0] ram_c_read_addr;
-    
-            DP_RAM#(
-                .DATA_WIDTH(REGISTER_WIDTH),
-                .ADDR_WIDTH($clog2(FILE_DEPTH))
-            ) mem_c (
-                .clk(clock),
-                .data_a(ram_write_if.data),
-                .data_b(ram_c_read_data),
-                .addr_a(ram_write_if.dest),
-                .addr_b(ram_c_read_addr),
-                .we_a(ram_write_if.valid),
-                .en_b(1'b1)
-            );
-
-        assign ram_c_read_addr = read_addr_c;
-        assign read_data_c = ram_c_read_data;
-            
-        end else begin
-
-        assign read_data_c = 0;
-
-        end
-    endgenerate
-
-
     
     always_comb begin
         read_data_a <= ram_a_read_data;

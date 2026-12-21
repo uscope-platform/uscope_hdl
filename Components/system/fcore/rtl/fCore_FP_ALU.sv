@@ -32,11 +32,12 @@ module fCore_FP_ALU #(
     input wire clock,
     input wire reset,
     input wire [OPCODE_WIDTH-1:0] opcode,
+    input wire flag_in,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
-    axi_stream.slave operand_c,
     axi_stream.slave operation,
-    axi_stream.master result 
+    axi_stream.master result,
+    axi_stream.master flags_results
 );
 
 
@@ -203,7 +204,8 @@ module fCore_FP_ALU #(
         .bitmanip_result(bitmanip_result),
         .abs_result(abs_result),
         .csel_result(csel_result),
-        .result(result)
+        .result(result),
+        .flags_results(flags_results)
     );
 
  
@@ -241,7 +243,7 @@ module fCore_FP_ALU #(
                 if(operand_a.valid & csel_enable)begin
                     csel_result.valid <= 1;
                     csel_result.user <= operand_a.user;
-                    csel_result.data <= operand_a.data[0] ? operand_b.data : operand_c.data;  
+                    csel_result.data <= flag_in ? operand_a.data : operand_b.data;  
                 end
             end
 
@@ -259,7 +261,6 @@ module fCore_FP_ALU #(
                 .enable(logic_enable),
                 .operand_a(operand_a),
                 .operand_b(operand_b),
-                .operand_c(operand_c),
                 .operation(operation),
                 .result(logic_result) 
             );
@@ -277,7 +278,7 @@ module fCore_FP_ALU #(
                 .enable(bitmanip_enable),
                 .operand_a(operand_a),
                 .operand_b(operand_b),
-                .operand_c(operand_c),
+                .flag_in(flag_in),
                 .operation(operation),
                 .result(bitmanip_result) 
             );
@@ -315,7 +316,6 @@ module fCore_FP_ALU #(
         .enable(compare_enable),
         .operand_a(operand_a),
         .operand_b(operand_b),
-        .operand_c(operand_c),
         .operation(operation),
         .result(comparison_result)
     );

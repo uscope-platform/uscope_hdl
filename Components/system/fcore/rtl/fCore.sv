@@ -36,6 +36,7 @@ module fCore #(
     parameter TRANSLATION_TABLE_INIT = "TRANSPARENT",
     parameter MAX_CHANNELS = 4,
     parameter RAW_AXI_ACCESS = 1,
+    parameter N_FLAGS = 16,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE",
     EXACT_ROUNDING = 1,
     string FP_IMPLEMENTATION = "IP"
@@ -90,10 +91,6 @@ module fCore #(
     axi_stream operand_b();
     axi_stream operand_b_dly();
 
-    axi_stream operand_c();
-    axi_stream operand_c_dly();
-
-
     axi_stream #(
         .DATA_WIDTH(8)
     ) operation();
@@ -103,6 +100,9 @@ module fCore #(
     ) operation_dly();
 
     axi_stream result();
+    axi_stream flags_results();
+    wire [7:0] flag_address;
+
     wire core_stop, decoder_enable;
     wire dma_enable;
     wire [ADDR_WIDTH-1:0] program_counter;
@@ -113,11 +113,9 @@ module fCore #(
 
     wire [DATAPATH_WIDTH-1:0] operand_data_a;
     wire [DATAPATH_WIDTH-1:0] operand_data_b;
-    wire [DATAPATH_WIDTH-1:0] operand_data_c;
 
     wire [DATAPATH_WIDTH-1:0] constant_data_a;
     wire [DATAPATH_WIDTH-1:0] constant_data_b;
-    wire [DATAPATH_WIDTH-1:0] constant_data_c;
 
     wire [REG_ADDR_WIDTH-1:0] dma_read_addr;
     wire [DATAPATH_WIDTH-1:0] dma_read_data;
@@ -129,7 +127,7 @@ module fCore #(
 
     wire [1:0] mem_efi_enable;
     wire [15:0] program_size;
-    wire common_io_sel_a, common_io_sel_b, common_io_sel_c;
+    wire common_io_sel_a, common_io_sel_b;
 
 
     axi_stream instruction_stream();
@@ -179,12 +177,11 @@ module fCore #(
         .n_channels(n_channels),
         .exec_opcode(exec_opcode),
         .core_stop(core_stop),
+        .flag_address(flag_address),
         .common_io_sel_a(common_io_sel_a),
         .common_io_sel_b(common_io_sel_b),
-        .common_io_sel_c(common_io_sel_c),
         .operand_a_if(operand_a),
         .operand_b_if(operand_b),
-        .operand_c_if(operand_c),
         .operation_if(operation)
     );
 
@@ -204,12 +201,14 @@ module fCore #(
     assign operand_a.ready = operand_a_dly.ready;
     assign operand_b.ready = operand_b_dly.ready;
 
-    reg common_io_sel_a_dly, common_io_sel_b_dly, common_io_sel_c_dly;
+    reg common_io_sel_a_dly, common_io_sel_b_dly;
+    reg flag_dly;
+
+    wire flag_value;
 
     always_ff@(posedge clock)begin
         common_io_sel_a_dly <= common_io_sel_a;
         common_io_sel_b_dly <= common_io_sel_b;
-        common_io_sel_c_dly <= common_io_sel_c;
         operand_a_dly.dest <= operand_a.dest;
         operand_a_dly.user <= operand_a.user;
         operand_a_dly.valid <= operand_a.valid;
@@ -217,6 +216,8 @@ module fCore #(
         operand_b_dly.dest <= operand_b.dest;
         operand_b_dly.user <= operand_b.user;
         operand_b_dly.valid <= operand_b.valid;
+        
+        flag_dly <= flag_value;
     end
 
     always_comb begin
@@ -234,23 +235,6 @@ module fCore #(
 
     end
 
-    generate
-
-        if(BITMANIP_IMPLEMENTED==1 || CONDITIONAL_SELECT_IMPLEMENTED==1)begin
-            assign operand_c.ready = operand_c_dly.ready;
-
-
-            assign operand_c_dly.data = common_io_sel_c_dly ? constant_data_c: operand_data_c;
-
-            always@(posedge clock)begin
-                operand_c_dly.dest <= operand_c.dest;
-                operand_c_dly.user <= operand_c.user;
-                operand_c_dly.valid <= operand_c.valid;
-            end
-
-        end
-    endgenerate
-
 
 
     fCore_FP_ALU #(
@@ -267,11 +251,12 @@ module fCore #(
         .clock(clock),
         .reset(reset),
         .opcode(exec_opcode),
+        .flag_in(flag_dly),
         .operand_a(operand_a_dly),
         .operand_b(operand_b_dly),
-        .operand_c(operand_c_dly),
         .operation(operation_dly),
-        .result(result)
+        .result(result),
+        .flags_results(flags_results)
     );
 
 
@@ -347,10 +332,8 @@ module fCore #(
         .dma_in(common_io_dma),
         .read_address_a(operand_a.dest),
         .read_address_b(operand_b.dest),
-        .read_address_c(operand_c.dest),
         .read_data_a(constant_data_a),
-        .read_data_b(constant_data_b),
-        .read_data_c(constant_data_c)
+        .read_data_b(constant_data_b)
     );
 
     fCore_Istore #(
@@ -371,14 +354,26 @@ module fCore #(
         .axi(axi),
         .debug_if(debug_bus)
     );
-    
+        
+    fCore_flagRegisters #(
+        .N_REGISTERS(N_FLAGS), 
+        .N_CHANNELS(MAX_CHANNELS),
+        .REG_ADDR_WIDTH(BASE_REG_ADDR_WIDTH),
+        .ENABLE_DEBUG_INTERFACE(ENABLE_DEBUG_INTERFACE)
+    )flags_registers(
+        .clock(clock),
+        .reset(reset),
+        .read_addr(flag_address),
+        .read_data(flag_value),
+        .write_if(flags_results),
+        .debug_if(debug_bus)
+    );
 
 
     fCore_registerFile #(
         .REGISTER_WIDTH(DATAPATH_WIDTH),
         .FILE_DEPTH(REG_FILE_SIZE),
         .REG_PER_CHANNEL(REGISTER_FILE_DEPTH),
-        .OP_C_ENABLED(BITMANIP_IMPLEMENTED || CONDITIONAL_SELECT_IMPLEMENTED),
         .EFI_IMPLEMENTED(EFI_IMPLEMENTED),
         .ENABLE_DEBUG_INTERFACE(ENABLE_DEBUG_INTERFACE)
     ) registers(
@@ -391,8 +386,6 @@ module fCore #(
         .read_data_a(operand_data_a),
         .read_addr_b(operand_b.dest),
         .read_data_b(operand_data_b),
-        .read_addr_c(operand_c.dest),
-        .read_data_c(operand_data_c),
         .dma_read_addr(dma_read_addr),
         .dma_read_data(dma_read_data),
         .efi_read_addr(efi_read_addr),
@@ -415,7 +408,7 @@ module fCore #(
             .instruction_stream(instruction_stream),
             .operand_a(operand_a_dly),
             .operand_b(operand_b_dly),
-            .operand_c(operand_c_dly),
+            .flag_in(flag_dly),
             .operation(operation_dly),
             .result(result),
             .efi_arguments(efi_arguments),

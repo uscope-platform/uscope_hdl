@@ -22,9 +22,9 @@ module fCore_bitmanip_unit#(
     input wire clock,
     input wire reset,
     input wire enable,
+    input wire flag_in,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
-    axi_stream.slave operand_c,
     axi_stream.slave operation,
     axi_stream.master result
 );
@@ -77,7 +77,7 @@ module fCore_bitmanip_unit#(
                         bitmanip_result.valid <= 1;
                         bitmanip_result.user <= operand_a.user;
                         bitmanip_result.data <= operand_a.data[31:0];
-                        bitmanip_result.data[operand_b.data[4:0]] <= operand_c.data[0];
+                        bitmanip_result.data[operand_b.data[4:0]] <= flag_in;
                     end
                 endcase
             end

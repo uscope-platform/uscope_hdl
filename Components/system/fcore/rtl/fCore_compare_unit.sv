@@ -24,7 +24,6 @@ module fCore_compare_unit #(
     input wire enable,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
-    axi_stream.slave operand_c,
     axi_stream.slave operation,
     axi_stream.master result
 );
@@ -46,7 +45,6 @@ module fCore_compare_unit #(
     reg stage_1_valid = 0;
     reg [31:0] s1_operand_a;
     reg [31:0] s1_operand_b;
-    reg [31:0] s1_operand_c;
     reg [31:0] s1_operation;
     reg [31:0] s1_user;
 
@@ -54,7 +52,6 @@ module fCore_compare_unit #(
         stage_1_valid <= operand_a.valid && enable;
         s1_operand_a <= operand_a.data;
         s1_operand_b <= operand_b.data;
-        s1_operand_c <= operand_c.data;
         s1_operation <= operation.data;
         s1_user <= operand_a.user;
     end
@@ -69,12 +66,6 @@ module fCore_compare_unit #(
         result.data <= 0;
         if(stage_1_valid)begin
             case(s1_operation)
-                'b000001:begin // Conditional select
-                    if(s1_operand_a)
-                        result.data <= s1_operand_b;
-                    else
-                        result.data <= s1_operand_c;
-                end
                 'b100100:begin // GREATER THAN
                     if(greater) begin
                         result.data <= comparison_result;

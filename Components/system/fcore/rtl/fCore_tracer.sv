@@ -23,10 +23,10 @@ module fCore_tracer #(
     input wire reset,
     input wire start,
     input wire done,
+    input wire flag_in,
     axi_stream.slave instruction_stream,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
-    axi_stream.slave operand_c,
     axi_stream.slave operation,
     axi_stream.slave result,
     axi_stream.master efi_arguments,
@@ -98,15 +98,8 @@ module fCore_tracer #(
 
                     // operand C
 
-                    cast_tmp.hextoa(operand_c.data);
+                    cast_tmp.hextoa(flag_in);
                     state = {state, cast_tmp, "|"};
-
-                    cast_tmp.hextoa(operand_c.dest);
-                    state = {state, cast_tmp, "|"};
-
-                    cast_tmp.hextoa(operand_c.user);
-                    state = {state, cast_tmp, "|"};
-
                     // operation
 
                     cast_tmp.hextoa(operation.data);

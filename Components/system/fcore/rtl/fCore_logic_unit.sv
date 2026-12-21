@@ -22,7 +22,6 @@ module fCore_logic_unit (
     input wire enable,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
-    axi_stream.slave operand_c,
     axi_stream.slave operation,
     axi_stream.master result 
 );

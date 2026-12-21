@@ -37,10 +37,10 @@ module fCore_decoder #(
     output reg common_io_sel_b,
     output reg common_io_sel_c,
     output reg core_stop,
+    output reg [7:0] flag_address,
     axi_stream.slave instruction_stream,
     axi_stream.master operand_a_if,
     axi_stream.master operand_b_if,
-    axi_stream.master operand_c_if,
     axi_stream.master operation_if
     );
 
@@ -91,10 +91,9 @@ module fCore_decoder #(
     wire [REG_ADDR_WIDTH-1:0] alu_dest;
     assign alu_dest = instruction_stream.data[OPCODE_WIDTH+3*REG_ADDR_WIDTH-1:OPCODE_WIDTH+2*REG_ADDR_WIDTH];
 
-    wire common_io_a, common_io_b, common_io_c;
+    wire common_io_a, common_io_b;
     assign common_io_a = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+1];
     assign common_io_b = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+2];
-    assign common_io_c = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+3];
 
     wire [IMMEDIATE_WIDTH-1:0] load_reg_val;
     assign load_reg_val = instruction_stream.data[OPCODE_WIDTH+REG_ADDR_WIDTH+12:OPCODE_WIDTH+REG_ADDR_WIDTH];
@@ -103,31 +102,15 @@ module fCore_decoder #(
     assign channel_address = instruction_stream.dest;
 
 
-    fCore_pipeline_tracker #(
-        .OPCODE_WIDTH(OPCODE_WIDTH),
-        .REG_ADDR_WIDTH(OPCODE_WIDTH)
-    ) pipeline_tracker (
-        .clock(clock),
-        .reset(clock),
-        .writeback_addr(writeback_addr),
-        .op_dest(operand_a_if.user),
-        .operand_a(operand_a_if.dest),
-        .operand_b(operand_b_if.dest),
-        .operand_c(operand_c_if.dest)
-    );
-
-
     always@(posedge clock)begin
         core_stop <= 0;
         exec_opcode <= 0;
         operand_a_if.valid <= 0;
         operand_b_if.valid <= 0;
-        operand_c_if.valid <= 0;
         operation_if.valid <= 0;
         // an operand comes from the registers unless its instruction says otherwise
         common_io_sel_a <= 0;
         common_io_sel_b <= 0;
-        common_io_sel_c <= 0;
         if(enable)begin
             exec_opcode <= opcode;
             //$cast(current_operation, opcode);
@@ -247,15 +230,13 @@ module fCore_decoder #(
 
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
-                    common_io_sel_c <= common_io_c;
                     operand_a_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.valid <= 1;
-                    operand_c_if.dest <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_c_if.valid <= 1; 
+                    flag_address <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operation_if.data <= 'b000001;
                     operation_if.valid <= 1;
                 end
@@ -320,8 +301,7 @@ module fCore_decoder #(
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.valid <= 1;
-                    operand_c_if.dest <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_c_if.valid <= 1;
+                    flag_address <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operation_if.data <=  7;
                     operation_if.valid <= 1;
                 end
@@ -391,10 +371,6 @@ module fCore_decoder #(
                     operand_b_if.user <= 0;
                     operand_b_if.valid <= 0;
 
-                    operand_c_if.dest <= 0;
-                    operand_c_if.user <= 0;
-                    operand_c_if.valid <= 0;
-
                     operation_if.data <= 0;
                     operation_if.dest <= 0;
                     operation_if.valid <= 0;
@@ -412,10 +388,6 @@ module fCore_decoder #(
             operand_b_if.dest <= 0;
             operand_b_if.user <= 0;
             operand_b_if.valid <= 0;
-
-            operand_c_if.dest <= 0;
-            operand_c_if.user <= 0;
-            operand_c_if.valid <= 0;
 
             operation_if.data <= 0;
             operation_if.dest <= 0;

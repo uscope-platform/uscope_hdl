@@ -32,7 +32,8 @@ module alu_results_combiner #(
     axi_stream.slave bitmanip_result,
     axi_stream.slave abs_result,
     axi_stream.slave csel_result,
-    axi_stream.master result
+    axi_stream.master result,
+    axi_stream.master flags_results
 );
     // the ALU is never held back: the units that stop their pipeline when ready is low need it high
     assign add_result.ready = 1'b1;
@@ -54,6 +55,9 @@ module alu_results_combiner #(
                 result.valid <= 0;
                 result.user <= 0;
                 result.data <= 0;
+                flags_results.valid <= 0;
+                flags_results.user <= 0;
+                flags_results.data <= 0;
                 if(add_result.valid) begin
                     result.valid <= add_result.valid;
                     result.user <= 0;
@@ -94,6 +98,10 @@ module alu_results_combiner #(
                     result.user <= 0;
                     result.data <= comparison_result.data;
                     result.dest <= comparison_result.user;
+                    flags_results.valid <= comparison_result.valid;
+                    flags_results.user <= 0;
+                    flags_results.dest <= comparison_result.user;
+                    flags_results.data <= comparison_result.data;
                 end else if (load_result.valid) begin
                     result.valid <= load_result.valid;
                     result.user <= 0;
