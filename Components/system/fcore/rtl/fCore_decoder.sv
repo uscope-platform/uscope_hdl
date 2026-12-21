@@ -23,7 +23,6 @@ module fCore_decoder #(
     PC_WIDTH = 12, 
     OPCODE_WIDTH = 4,
     REG_ADDR_WIDTH=4,
-    IMMEDIATE_WIDTH=12,
     CHANNEL_ADDR_WIDTH = 8
 )(
     input wire clock,
@@ -56,7 +55,6 @@ module fCore_decoder #(
         ITF = 4,
         FTI = 5,
         LDC = 6,
-        LDR = 7,
         BGT = 8,
         BLE = 9,
         BEQ = 10,
@@ -95,8 +93,6 @@ module fCore_decoder #(
     assign common_io_a = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+1];
     assign common_io_b = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+2];
 
-    wire [IMMEDIATE_WIDTH-1:0] load_reg_val;
-    assign load_reg_val = instruction_stream.data[OPCODE_WIDTH+REG_ADDR_WIDTH+12:OPCODE_WIDTH+REG_ADDR_WIDTH];
 
     wire [CHANNEL_ADDR_WIDTH-1:0] channel_address;
     assign channel_address = instruction_stream.dest;
@@ -171,11 +167,6 @@ module fCore_decoder #(
                 fcore_isa::LDC:begin
                     operand_a_if.dest <= load_data;
                     operand_a_if.user <= operand_a+(2**REG_ADDR_WIDTH*(channel_address));
-                    operand_a_if.valid <= 1;
-                end
-                fcore_isa::LDR: begin
-                    operand_a_if.dest <= load_reg_val;
-                    operand_a_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                 end
                 fcore_isa::BGT:begin

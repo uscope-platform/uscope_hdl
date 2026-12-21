@@ -21,7 +21,6 @@ package fcore_isa;
     parameter ITF = 4;    // 0x4
     parameter FTI = 5;    // 0x5
     parameter LDC = 6;    // 0x6
-    parameter LDR = 7;    // 0x7
     parameter BGT = 8;    // 0x8
     parameter BLE = 9;    // 0x9
     parameter BEQ = 10;   // 0xa
