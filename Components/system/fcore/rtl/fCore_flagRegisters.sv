@@ -23,7 +23,7 @@ module fCore_flagRegisters #(
 )(
     input wire clock,
     input wire reset,
-    input wire [31:0] read_addr,
+    input wire [$clog2(N_REGISTERS*N_CHANNELS)-1:0] read_addr,
     output reg read_data,
     
     axi_stream.slave write_if,
@@ -34,9 +34,6 @@ module fCore_flagRegisters #(
 
     wire [$clog2(N_REGISTERS*N_CHANNELS)-1:0] flag_write_address;
     assign flag_write_address = {(write_if.dest >> REG_ADDR_WIDTH), write_if.dest[3:0]};
-    
-    wire [$clog2(N_REGISTERS*N_CHANNELS)-1:0] flag_read_address;
-    assign flag_read_address = {(read_addr >> REG_ADDR_WIDTH), read_addr[3:0]};
 
     always_ff @(posedge clock)begin
         if(write_if.valid)begin
@@ -45,7 +42,7 @@ module fCore_flagRegisters #(
     end
 
     always_comb begin
-        read_data <= flag_registers[flag_read_address];
+        read_data <= flag_registers[read_addr];
     end
 
 

@@ -101,7 +101,7 @@ module fCore #(
 
     axi_stream result();
     axi_stream flags_results();
-    wire [7:0] flag_address;
+    wire [$clog2(MAX_CHANNELS)+4-1:0] flag_address;
 
     wire core_stop, decoder_enable;
     wire dma_enable;
@@ -216,7 +216,7 @@ module fCore #(
         operand_b_dly.dest <= operand_b.dest;
         operand_b_dly.user <= operand_b.user;
         operand_b_dly.valid <= operand_b.valid;
-        
+
         flag_dly <= flag_value;
     end
 

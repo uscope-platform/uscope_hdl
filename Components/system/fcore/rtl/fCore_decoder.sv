@@ -36,7 +36,7 @@ module fCore_decoder #(
     output reg common_io_sel_b,
     output reg common_io_sel_c,
     output reg core_stop,
-    output reg [7:0] flag_address,
+    output reg [$clog2(MAX_CHANNELS)+4-1:0] flag_address,
     axi_stream.slave instruction_stream,
     axi_stream.master operand_a_if,
     axi_stream.master operand_b_if,
@@ -80,19 +80,22 @@ module fCore_decoder #(
     opcode_t opcode;
     assign opcode = opcode_t'(instruction_stream.data[OPCODE_WIDTH-1:0]);
 
+
     wire [REG_ADDR_WIDTH-1:0] operand_a;
-    assign operand_a = instruction_stream.data[OPCODE_WIDTH+REG_ADDR_WIDTH-1:OPCODE_WIDTH];
+    assign operand_a = instruction_stream.data[OPCODE_WIDTH +: REG_ADDR_WIDTH];
 
     wire [REG_ADDR_WIDTH-1:0] operand_b;
-    assign operand_b = instruction_stream.data[OPCODE_WIDTH+2*REG_ADDR_WIDTH-1:OPCODE_WIDTH+REG_ADDR_WIDTH];
+    assign operand_b = instruction_stream.data[OPCODE_WIDTH +REG_ADDR_WIDTH +: REG_ADDR_WIDTH];
 
     wire [REG_ADDR_WIDTH-1:0] alu_dest;
-    assign alu_dest = instruction_stream.data[OPCODE_WIDTH+3*REG_ADDR_WIDTH-1:OPCODE_WIDTH+2*REG_ADDR_WIDTH];
+    assign alu_dest  = instruction_stream.data[OPCODE_WIDTH + 2*REG_ADDR_WIDTH +: REG_ADDR_WIDTH];
 
     wire common_io_a, common_io_b;
     assign common_io_a = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+1];
     assign common_io_b = instruction_stream.data[(OPCODE_WIDTH+3*REG_ADDR_WIDTH-1)+2];
 
+    wire [3:0] flag_sel;
+    assign flag_sel = instruction_stream.data[OPCODE_WIDTH + 3*REG_ADDR_WIDTH + 2 +: 4];
 
     wire [CHANNEL_ADDR_WIDTH-1:0] channel_address;
     assign channel_address = instruction_stream.dest;
@@ -222,14 +225,12 @@ module fCore_decoder #(
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_a_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.valid <= 1;
-                    flag_address <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
-                    operation_if.data <= 'b000001;
-                    operation_if.valid <= 1;
+                    flag_address <= {channel_address, flag_sel};
                 end
                 fcore_isa::POPCNT:begin
                     common_io_sel_a <= common_io_a;
@@ -287,12 +288,12 @@ module fCore_decoder #(
                 end
                 fcore_isa::BSET:begin
                     operand_a_if.dest <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_a_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_a_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_a_if.valid <= 1;
                     operand_b_if.dest <= operand_b+(2**REG_ADDR_WIDTH*channel_address);
-                    operand_b_if.user <= operand_a+(2**REG_ADDR_WIDTH*channel_address);
+                    operand_b_if.user <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
                     operand_b_if.valid <= 1;
-                    flag_address <= alu_dest+(2**REG_ADDR_WIDTH*channel_address);
+                    flag_address <= {channel_address, flag_sel};
                     operation_if.data <=  7;
                     operation_if.valid <= 1;
                 end

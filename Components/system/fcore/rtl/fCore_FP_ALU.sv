@@ -321,7 +321,7 @@ module fCore_FP_ALU #(
     );
 
     ////////////////////////////////////////////////
-    //                    LDC.                    //
+    //                    LDC                     //
     ////////////////////////////////////////////////
     always_ff@(posedge clock) begin
         ldc_operand_a.valid <= operand_a.valid & ldc_enable;
