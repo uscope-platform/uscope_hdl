@@ -303,18 +303,32 @@ module fp_mul #(
     assign carry = rounded_mantissa[24];
     assign rounded_exponent = s3_exponent + $signed({9'b0, carry});
 
+    // the carry comes out of the 24 bit round add, so the exponent checks are evaluated for both of its values
+    // from s3_exponent alone, in parallel with the add, and the carry only selects between the two results
+    wire signed [9:0] exponent_c0 = s3_exponent;
+    wire signed [9:0] exponent_c1 = s3_exponent + 10'sd1;
+
+    wire overflow_c0 = exponent_c0 >= 10'sd255;
+    wire overflow_c1 = exponent_c1 >= 10'sd255;
+    wire underflow_c0 = FLUSH_DENORMALS && exponent_c0 <= 10'sd0;
+    wire underflow_c1 = FLUSH_DENORMALS && exponent_c1 <= 10'sd0;
+
+    wire overflow = carry ? overflow_c1 : overflow_c0;
+    wire underflow = carry ? underflow_c1 : underflow_c0;
+    wire [7:0] exponent_field = carry ? exponent_c1[7:0] : exponent_c0[7:0];
+
     always_ff @(posedge clock) if(out.ready) begin
         out.valid <= stage_3_valid;
         if(s3_special)begin
             out.data <= s3_special_result;
-        end else if(rounded_exponent >= 10'sd255)begin
+        end else if(overflow)begin
             // overflow, round to nearest gives infinity
             out.data <= {s3_sign, 8'hFF, 23'b0};
-        end else if(FLUSH_DENORMALS && rounded_exponent <= 10'sd0)begin
+        end else if(underflow)begin
             out.data <= {s3_sign, 31'b0};
         end else begin
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
-            out.data <= {s3_sign, (rounded_mantissa[23] | carry) ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};
+            out.data <= {s3_sign, (rounded_mantissa[23] | carry) ? exponent_field : 8'd0, rounded_mantissa[22:0]};
         end
 
         out.dest <= s3_dest;
