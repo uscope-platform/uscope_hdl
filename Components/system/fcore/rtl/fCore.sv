@@ -37,6 +37,7 @@ module fCore #(
     parameter MAX_CHANNELS = 4,
     parameter RAW_AXI_ACCESS = 1,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE",
+    EXACT_ROUNDING = 1,
     string FP_IMPLEMENTATION = "IP"
 )(
     input wire clock,
@@ -260,6 +261,7 @@ module fCore #(
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
         .FULL_COMPARE(FULL_COMPARE),
         .PIPELINE_DEPTH(PIPELINE_DEPTH),
+        .EXACT_ROUNDING(EXACT_ROUNDING),
         .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
     )executor(
         .clock(clock),

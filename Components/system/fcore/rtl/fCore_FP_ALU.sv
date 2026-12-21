@@ -26,6 +26,7 @@ module fCore_FP_ALU #(
     LOGIC_IMPLEMENTED = 0,
     FULL_COMPARE = 1,
     CONDITIONAL_SELECT_IMPLEMENTED = 1,
+    EXACT_ROUNDING = 1,
     string FP_IMPLEMENTATION = "IP"
 )(
     input wire clock,
@@ -169,6 +170,7 @@ module fCore_FP_ALU #(
         if(RECIPROCAL_PRESENT==1)begin
             fcore_reciprocal_ip #(
                 .FP_IMPLEMENTATION(FP_IMPLEMENTATION),
+                .EXACT_ROUNDING(EXACT_ROUNDING),
                 .FLUSH_DENORMALS(1)
             ) reciprocal (
                 .clock(clock),
