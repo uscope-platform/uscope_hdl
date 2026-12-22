@@ -16,14 +16,14 @@
 `timescale 10ns / 1ns
 
 module fCore_tracer #(
-    parameter PC_WIDTH = 12,
-    MAX_CHANNELS = 255
+    parameter PC_WIDTH = 12
 )(
     input wire clock,
     input wire reset,
     input wire start,
     input wire done,
-    input wire flag_in,
+    input wire flag_in_a,
+    input wire flag_in_b,
     axi_stream.slave instruction_stream,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
@@ -35,10 +35,9 @@ module fCore_tracer #(
     axi_stream.slave dma_write
 );
 
-
-    wire [(PC_WIDTH + $clog2(MAX_CHANNELS) )-1:0] cur_address;
-    assign cur_address = {instruction_stream.dest[$clog2(MAX_CHANNELS)-1:0], instruction_stream.user[PC_WIDTH-1:0]};
-    reg [(PC_WIDTH + $clog2(MAX_CHANNELS) )-1:0] prev_address;
+    wire [(PC_WIDTH + fcore_types::CHANNEL_ADDRESS_PORTION )-1:0] cur_address;
+    assign cur_address = {instruction_stream.dest[fcore_types::CHANNEL_ADDRESS_PORTION-1:0], instruction_stream.user[PC_WIDTH-1:0]};
+    reg [(PC_WIDTH + fcore_types::CHANNEL_ADDRESS_PORTION )-1:0] prev_address;
 
     enum logic [1:0] { 
         tracer_idle = 0, 
@@ -97,8 +96,10 @@ module fCore_tracer #(
                     state = {state, cast_tmp, "|"};
 
                     // operand C
+                    cast_tmp.hextoa(flag_in_a);
+                    state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(flag_in);
+                    cast_tmp.hextoa(flag_in_b);
                     state = {state, cast_tmp, "|"};
                     // operation
 

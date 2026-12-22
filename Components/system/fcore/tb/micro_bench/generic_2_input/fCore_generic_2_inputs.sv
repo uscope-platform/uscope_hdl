@@ -62,7 +62,6 @@ module fCore_generic_2_inputs_tb#(parameter EXECUTABLE = "/home/filssavi/git/upl
         .BITMANIP_IMPLEMENTED(1),
         .LOGIC_IMPLEMENTED(1),
         .EFI_IMPLEMENTED(1),
-        .FULL_COMPARE(1),
         .CONDITIONAL_SELECT_IMPLEMENTED(1)
     ) uut(
         .clock(clock),

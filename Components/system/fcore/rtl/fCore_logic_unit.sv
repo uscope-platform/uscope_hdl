@@ -20,10 +20,12 @@ module fCore_logic_unit (
     input wire clock,
     input wire reset,
     input wire enable,
+    input fcore_types::flag_operation flag_operation,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
     axi_stream.slave operation,
-    axi_stream.master result 
+    axi_stream.master result,
+    axi_stream.master flag_result
 );
 
     always_ff@(posedge clock) begin
@@ -53,6 +55,12 @@ module fCore_logic_unit (
                     result.data <= operand_a.data ^ operand_b.data;
                 end
             endcase
+        end
+
+        flag_result.valid <= enable & flag_operation.valid;
+        if (enable & flag_operation.valid) begin
+            flag_result.dest <= flag_operation.destination_register;
+            flag_result.data <= flag_operation.truth_table[{flag_operation.operand_a, flag_operation.operand_b}];
         end
     end
 

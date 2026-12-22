@@ -17,7 +17,6 @@
 
 module FP_saturator #(
     DATA_WIDTH = 32,
-    REG_ADDR_WIDTH = 4,
     SELCTION_DEST = 6
     ) (
     input wire clock,
@@ -30,7 +29,7 @@ module FP_saturator #(
 );
 
 
-    reg [REG_ADDR_WIDTH-1:0] destination;
+    reg [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] destination;
     reg compare_result, saturation_mode, saturation_in_progress, negative_compare;
 
     reg [DATA_WIDTH-1:0] op_a_pipeline;

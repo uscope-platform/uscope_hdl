@@ -196,7 +196,6 @@ module fcore_fuzz_shim (
         .RECIPROCAL_PRESENT(1),
         .BITMANIP_IMPLEMENTED(1),
         .LOGIC_IMPLEMENTED(1),
-        .FULL_COMPARE(1),
         .CONDITIONAL_SELECT_IMPLEMENTED(1)
     ) core (
         .clock(clock),

@@ -20,6 +20,7 @@ package fcore_isa;
     parameter MUL = 3;    // 0x3
     parameter ITF = 4;    // 0x4
     parameter FTI = 5;    // 0x5
+    parameter LFLAG = 7;  // 0x7
     parameter LDC = 6;    // 0x6
     parameter BGT = 8;    // 0x8
     parameter BLE = 9;    // 0x9
@@ -55,3 +56,36 @@ interface fcore_debug_if;
     modport master(input read_valid, read_val, running, output write_val, mem_addr, read_mem, write_mem, start, step);
     modport slave (output read_valid, read_val, running, input  write_val, mem_addr, read_mem, write_mem, start, step);
 endinterface //fcore_debug_if
+
+
+package fcore_types;
+    
+    // Maximum number of supported channels
+
+    localparam integer N_FLAGS = 16;
+    localparam integer MAXIMUM_CHANNELS = 16;
+    localparam integer REGISTER_FILE_DEPTH = 64;
+
+    localparam integer BASE_REGISTER_ADDRESS_PORTION = $clog2(REGISTER_FILE_DEPTH);
+    localparam integer CHANNEL_ADDRESS_PORTION = $clog2(MAXIMUM_CHANNELS);
+    localparam integer REGISTER_ADDRESS_WIDTH = BASE_REGISTER_ADDRESS_PORTION+CHANNEL_ADDRESS_PORTION;
+
+    localparam integer FLAG_ADDRESS_WIDTH = $clog2(N_FLAGS*MAXIMUM_CHANNELS);
+
+    // Size of the register file
+    localparam REGISTER_FILE_SIZE = REGISTER_FILE_DEPTH*MAXIMUM_CHANNELS;
+
+    
+
+
+    typedef struct packed{
+        bit [FLAG_ADDRESS_WIDTH-1:0] address_a;
+        bit [FLAG_ADDRESS_WIDTH-1:0] address_b;
+        bit [FLAG_ADDRESS_WIDTH-1:0] destination_register;
+        bit operand_a;
+        bit operand_b;
+        reg [3:0] truth_table;
+        reg valid;
+    } flag_operation;
+
+endpackage;

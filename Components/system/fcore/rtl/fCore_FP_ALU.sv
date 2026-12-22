@@ -24,7 +24,6 @@ module fCore_FP_ALU #(
     RECIPROCAL_PRESENT=0,
     BITMANIP_IMPLEMENTED = 0,
     LOGIC_IMPLEMENTED = 0,
-    FULL_COMPARE = 1,
     CONDITIONAL_SELECT_IMPLEMENTED = 1,
     EXACT_ROUNDING = 1,
     string FP_IMPLEMENTATION = "IP"
@@ -32,7 +31,7 @@ module fCore_FP_ALU #(
     input wire clock,
     input wire reset,
     input wire [OPCODE_WIDTH-1:0] opcode,
-    input wire flag_in,
+    input fcore_types::flag_operation flag_operation,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
     axi_stream.slave operation,
@@ -48,52 +47,54 @@ module fCore_FP_ALU #(
     end
     
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) add_result();
     
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) reciprocal_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) mul_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) fti_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) itf_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) logic_result();
  
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) comparison_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) saturation_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) ldc_operand_a();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) bitmanip_result();
 
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) abs_result();
  
     axi_stream #(
-        .USER_WIDTH(REGISTER_ADDR_WIDTH)
+        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) csel_result();
+
+    axi_stream logic_flag_result();
  
 
     wire add_enable;
@@ -113,7 +114,7 @@ module fCore_FP_ALU #(
     wire csel_enable;
     assign csel_enable = (opcode_del == fcore_isa::CSEL);
     wire logic_enable;
-    assign logic_enable = (opcode_del == fcore_isa::LAND | opcode_del == fcore_isa::LOR | opcode_del == fcore_isa::LXOR | opcode_del == fcore_isa::LNOT);
+    assign logic_enable = (opcode_del == fcore_isa::LAND | opcode_del == fcore_isa::LOR | opcode_del == fcore_isa::LXOR | opcode_del == fcore_isa::LNOT | opcode_del == fcore_isa::LFLAG);
     wire bitmanip_enable;
     assign bitmanip_enable =  opcode_del == fcore_isa::POPCNT| opcode_del == fcore_isa::BSET | opcode_del == fcore_isa::BSEL;
     wire sat_enable;
@@ -203,12 +204,13 @@ module fCore_FP_ALU #(
         .itf_result(itf_result),
         .sat_result(saturation_result),
         .logic_result(logic_result),
-        .comparison_result(comparison_result),
         .load_result(ldc_operand_a),
         .bitmanip_result(bitmanip_result),
         .abs_result(abs_result),
         .csel_result(csel_result),
         .result(result),
+        .comparison_result(comparison_result),
+        .logic_flag_result(logic_flag_result),
         .flags_results(flags_results)
     );
 
@@ -247,7 +249,7 @@ module fCore_FP_ALU #(
                 if(operand_a.valid & csel_enable)begin
                     csel_result.valid <= 1;
                     csel_result.user <= operand_a.user;
-                    csel_result.data <= flag_in ? operand_a.data : operand_b.data;
+                    csel_result.data <= flag_operation.operand_a ? operand_a.data : operand_b.data;
                 end
             end
 
@@ -263,21 +265,28 @@ module fCore_FP_ALU #(
     //                   LOGIC                    //
     ////////////////////////////////////////////////
     generate
-        if(LOGIC_IMPLEMENTED==1)begin
+        if(LOGIC_IMPLEMENTED==1 || CONDITIONAL_SELECT_IMPLEMENTED==1)begin
             fCore_logic_unit logic_engine (
                 .clock(clock),
                 .reset(reset),
                 .enable(logic_enable),
+                .flag_operation(flag_operation),
                 .operand_a(operand_a),
                 .operand_b(operand_b),
                 .operation(operation),
-                .result(logic_result)
+                .result(logic_result),
+                .flag_result(logic_flag_result)
             );
         end else begin
             assign logic_result.valid = 0;
             assign logic_result.data = 0;
             assign logic_result.user = 0;
             assign logic_result.dest = 0;
+            assign logic_flag_result.valid = 0;
+            assign logic_flag_result.data = 0;
+            assign logic_flag_result.user = 0;
+            assign logic_flag_result.dest = 0;
+            
         end
     endgenerate
     ////////////////////////////////////////////////
@@ -292,7 +301,7 @@ module fCore_FP_ALU #(
                 .enable(bitmanip_enable),
                 .operand_a(operand_a),
                 .operand_b(operand_b),
-                .flag_in(flag_in),
+                .flag_in(flag_operation.operand_a),
                 .operation(operation),
                 .result(bitmanip_result)
             );
@@ -312,7 +321,6 @@ module fCore_FP_ALU #(
 
     FP_saturator #(
         .DATA_WIDTH(32),
-        .REG_ADDR_WIDTH(REGISTER_ADDR_WIDTH),
         .SELCTION_DEST(0)
     ) saturator(
         .clock(clock),
@@ -328,9 +336,7 @@ module fCore_FP_ALU #(
     //                  COMPARISON                //
     ////////////////////////////////////////////////
 
-    fCore_compare_unit #(
-        .FULL_COMPARE(FULL_COMPARE)
-    )compare_unit(
+    fCore_compare_unit compare_unit(
         .clock(clock),
         .reset(reset),
         .enable(compare_enable),

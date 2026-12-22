@@ -19,8 +19,6 @@
 module fCore_dma_endpoint #(
     parameter BASE_ADDRESS = 32'h43c00000,
     DATAPATH_WIDTH = 20,
-    REG_ADDR_WIDTH = 8,
-    REGISTER_FILE_DEPTH = 64,
     N_COMMON_IO_TRANSLATION_SLOTS = 128,
     TRANSLATION_TABLE_INIT = "TRANSPARENT",
     TRANSLATION_TABLE_INIT_FILE = "",
@@ -32,9 +30,9 @@ module fCore_dma_endpoint #(
     axi_stream.slave io_mapping,
     axi_stream.master reg_dma_write,
     axi_stream.master common_io_dma_write,
-    output reg [REG_ADDR_WIDTH-1:0] dma_read_addr,
+    output reg [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] dma_read_addr,
     input wire [DATAPATH_WIDTH-1:0] dma_read_data,
-    output reg [$clog2(REG_ADDR_WIDTH)-1:0] n_channels,
+    output reg [fcore_types::CHANNEL_ADDRESS_PORTION:0] n_channels,
     output reg [15:0] program_size,
     axi_stream.slave axis_dma_write,
     axi_stream.slave axis_dma_read_request,
@@ -64,11 +62,11 @@ module fCore_dma_endpoint #(
     wire [31:0] table_write_data;
     assign table_write_data = {16'b0, io_mapping.data[31:16]};
     
-    wire [$clog2(REGISTER_FILE_DEPTH)-1:0] table_write_address;
+    wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] table_write_address;
     assign table_write_address = io_mapping.data[15:0];
     
 
-    reg [31:0] translation_table [REGISTER_FILE_DEPTH-1:0] = '{default:0};
+    reg [31:0] translation_table [fcore_types::REGISTER_FILE_DEPTH-1:0] = '{default:0};
     reg [31:0] common_io_translation_table [N_COMMON_IO_TRANSLATION_SLOTS-1:0] = '{default:0};
 
     always_ff @(posedge clock) begin
@@ -98,7 +96,7 @@ module fCore_dma_endpoint #(
 
         if(axis_dma_write.valid)begin
             if(translation_table[axis_dma_write.dest[15:0]] != 0) begin
-                reg_dma_write.dest <= axis_channel_address*REGISTER_FILE_DEPTH + axis_register_address;
+                reg_dma_write.dest <= axis_channel_address*fcore_types::REGISTER_FILE_DEPTH + axis_register_address;
                 reg_dma_write.data <= axis_dma_write.data;
                 reg_dma_write.valid <= 1;   
                 common_io_dma_write.valid <= 0;
@@ -118,7 +116,7 @@ module fCore_dma_endpoint #(
                     reg_dma_write.data <= axi_write_data.data;
                     reg_dma_write.valid <= 1;
                 end else if(axi_register_address != 0) begin
-                    reg_dma_write.dest <= axi_channel_address*REGISTER_FILE_DEPTH +  axi_register_address;
+                    reg_dma_write.dest <= axi_channel_address*fcore_types::REGISTER_FILE_DEPTH +  axi_register_address;
                     reg_dma_write.data <= axi_write_data.data;
                     reg_dma_write.valid <= 1;   
                 end
@@ -154,7 +152,7 @@ module fCore_dma_endpoint #(
     wire [15:0] out_io_address = axis_dma_read_request.data[15:0];
 
     wire [31:0] translated_address = translation_table[out_io_address];
-    wire [31:0] channel_offset = axis_dma_read_request.data[31:16]*REGISTER_FILE_DEPTH;
+    wire [31:0] channel_offset = axis_dma_read_request.data[31:16]*fcore_types::REGISTER_FILE_DEPTH;
 
     always_ff @(posedge clock) begin
         if(!reset)begin
@@ -217,7 +215,7 @@ module fCore_dma_endpoint #(
                 axis_dma_read_response.valid <= 0;
                 bus_read_valid <= 1;
                 if(read_n_channels) begin
-                    bus_read_data <= {program_size,{16-$clog2(REG_ADDR_WIDTH){1'b0}}, n_channels};
+                    bus_read_data <= {program_size, 16'(n_channels)};
                 end else begin
                     bus_read_data <= dma_read_data;
                 end

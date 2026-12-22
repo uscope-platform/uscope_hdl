@@ -33,7 +33,8 @@ module alu_results_combiner #(
     axi_stream.slave abs_result,
     axi_stream.slave csel_result,
     axi_stream.master result,
-    axi_stream.master flags_results
+    axi_stream.master flags_results,
+    axi_stream.slave logic_flag_result
 );
     // the ALU is never held back: the units that stop their pipeline when ready is low need it high
     assign add_result.ready = 1'b1;
@@ -43,19 +44,13 @@ module alu_results_combiner #(
     assign itf_result.ready = 1'b1;
     assign sat_result.ready = 1'b1;
     assign logic_result.ready = 1'b1;
+    assign logic_flag_result.ready = 1'b1;
     assign comparison_result.ready = 1'b1;
     assign load_result.ready = 1'b1;
     assign bitmanip_result.ready = 1'b1;
     assign abs_result.ready = 1'b1;
     assign csel_result.ready = 1'b1;
 
-    // a comparison names the flag it sets in its dest. Flag 0 is not a flag: the result then goes to the register in its
-    // user, otherwise it goes to the flag and not to the register
-    wire comparison_to_flag;
-    assign comparison_to_flag = comparison_result.dest[3:0] != 0;
-
-    wire comparison_to_register;
-    assign comparison_to_register = comparison_result.valid & ~comparison_to_flag;
 
     generate
         if(REGISTERED) begin
@@ -101,12 +96,13 @@ module alu_results_combiner #(
                     result.user <= 0;
                     result.data <= logic_result.data;
                     result.dest <= logic_result.user;
+                end else if(logic_flag_result.valid) begin
+                    flags_results.valid <= logic_flag_result.valid;
+                    flags_results.user <= 0;
+                    flags_results.dest <= logic_flag_result.dest;
+                    flags_results.data <= logic_flag_result.data;
                 end else if (comparison_result.valid) begin
-                    result.valid <= ~comparison_to_flag;
-                    result.user <= 0;
-                    result.data <= comparison_result.data;
-                    result.dest <= comparison_result.user;
-                    flags_results.valid <= comparison_to_flag;
+                    flags_results.valid <= comparison_result.valid;
                     flags_results.user <= 0;
                     flags_results.dest <= comparison_result.dest;
                     flags_results.data <= comparison_result.data;
@@ -137,15 +133,18 @@ module alu_results_combiner #(
             // The compiler never completes two operations in the same cycle, so at most one of the results is valid and
             // there is no priority to resolve: the result is the OR of the valid ones, which is much shallower than a chain of ifs
             assign result.valid = add_result.valid | mul_result.valid | rec_result.valid | fti_result.valid | itf_result.valid |
-                                  sat_result.valid | logic_result.valid | comparison_to_register | load_result.valid |
+                                  sat_result.valid | logic_result.valid | load_result.valid |
                                   bitmanip_result.valid | abs_result.valid | csel_result.valid;
 
             assign result.user = 0;
 
-            assign flags_results.valid = comparison_result.valid & comparison_to_flag;
+            assign flags_results.valid = logic_flag_result.valid | comparison_result.valid;
             assign flags_results.user = 0;
-            assign flags_results.dest = comparison_result.dest;
-            assign flags_results.data = comparison_result.data;
+            assign flags_results.dest = ({32{comparison_result.valid}} & comparison_result.dest) |
+                                        ({32{logic_flag_result.valid}} & logic_flag_result.dest);
+
+            assign flags_results.data = (comparison_result.data & comparison_result.valid) |
+                                        (logic_flag_result.data & logic_flag_result.valid);
 
             assign result.data = ({32{add_result.valid}} & add_result.data) |
                                  ({32{mul_result.valid}} & mul_result.data) |
@@ -154,7 +153,6 @@ module alu_results_combiner #(
                                  ({32{itf_result.valid}} & itf_result.data) |
                                  ({32{sat_result.valid}} & sat_result.data) |
                                  ({32{logic_result.valid}} & logic_result.data) |
-                                 ({32{comparison_to_register}} & comparison_result.data) |
                                  ({32{load_result.valid}} & load_result.data) |
                                  ({32{bitmanip_result.valid}} & bitmanip_result.data) |
                                  ({32{abs_result.valid}} & abs_result.data) |
@@ -168,7 +166,6 @@ module alu_results_combiner #(
                                  ({32{itf_result.valid}} & itf_result.user) |
                                  ({32{sat_result.valid}} & sat_result.user) |
                                  ({32{logic_result.valid}} & logic_result.user) |
-                                 ({32{comparison_to_register}} & comparison_result.user) |
                                  ({32{load_result.valid}} & load_result.dest) |
                                  ({32{bitmanip_result.valid}} & bitmanip_result.user) |
                                  ({32{abs_result.valid}} & abs_result.user) |
@@ -178,7 +175,7 @@ module alu_results_combiner #(
 
     // Assert that no two valid signals are high at the same time
 
-    wire [11:0] valid_vec;
+    wire [10:0] valid_vec;
 
     assign valid_vec = {
         add_result.valid,
@@ -188,11 +185,16 @@ module alu_results_combiner #(
         itf_result.valid,
         sat_result.valid,
         logic_result.valid,
-        comparison_to_register,
         load_result.valid,
         bitmanip_result.valid,
         abs_result.valid,
         csel_result.valid
+    };
+    wire [1:0] flag_valid_vec;
+
+    assign flag_valid_vec = {
+        logic_flag_result.valid,
+        comparison_result.valid
     };
 
     assert_no_valid_collision: assert property (
@@ -218,5 +220,17 @@ module alu_results_combiner #(
         $display("---------------------------------------------------------------------------------------------------------");
     end
 
+    assert_no_flag_collision: assert property (
+        @(posedge clock)
+        disable iff (!reset)
+        $onehot0(flag_valid_vec)
+    ) else begin
+        $display("---------------------------------------------------------------------------------------------------------");
+        $display( "FLAG result collision: multiple valid signals asserted: %b", flag_valid_vec);
+
+            if (logic_flag_result.valid)        $display("  --> logic_flag_results");
+            if (comparison_result.valid)        $display("  --> comparison_result");
+            $display("---------------------------------------------------------------------------------------------------------");
+    end
 
 endmodule

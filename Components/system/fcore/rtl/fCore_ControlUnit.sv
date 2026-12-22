@@ -19,7 +19,6 @@ import fcore_isa::*;
 module fCore_ControlUnit #(
     parameter PC_WIDTH = 12,
     OPCODE_WIDTH = 5,
-    MAX_CHANNELS = 255,
     INSTRUCTION_WIDTH=32,
     EFI_IMPLEMENTED = 0
 )(
@@ -32,11 +31,12 @@ module fCore_ControlUnit #(
     input wire core_stop,
     input wire result_valid,
     input wire [2*INSTRUCTION_WIDTH-1:0] wide_instruction_in,
-    input wire [$clog2(MAX_CHANNELS+1)-1:0] n_channels,
+    input wire [fcore_types::CHANNEL_ADDRESS_PORTION:0] n_channels,
     output reg [PC_WIDTH-1: 0] program_counter,
     output reg [INSTRUCTION_WIDTH-1:0] load_data,
     output reg decoder_enable,
     output reg dma_enable,
+    output reg reset_flags,
     output reg done,
     output reg fault,
     axi_stream.master instruction_stream,
@@ -48,9 +48,9 @@ module fCore_ControlUnit #(
 
     localparam [INSTRUCTION_WIDTH-1:0] SECTION_SEPARATOR = {{(INSTRUCTION_WIDTH-8){1'b0}}, {8'hc}};
 
-    reg [$clog2(MAX_CHANNELS)-1:0] channel_counter;
+    reg [fcore_types::CHANNEL_ADDRESS_PORTION-1:0] channel_counter;
 
-    reg [$clog2(MAX_CHANNELS)-1:0] ch_addr;
+    reg [fcore_types::CHANNEL_ADDRESS_PORTION-1:0] ch_addr;
     reg load_blanking = 0;
     // with two channels an ldc takes a second pass over them, as the constant comes out only after the first one
     reg blank_again = 0;
@@ -89,6 +89,7 @@ module fCore_ControlUnit #(
     always@(posedge clock)begin
         case(state)
             IDLE:begin
+                reset_flags <= 0;
                 fault <= 0;
                 load_blanking <= 0;
                 blank_again <= 0;
@@ -101,10 +102,12 @@ module fCore_ControlUnit #(
                 stop_pending <= 0;
                 if(run || debug_if.start) begin
                     dma_enable <= 0;
+                    reset_flags <= 1;
                     state <= WAIT_LOAD;
                 end
             end
             WAIT_LOAD:begin
+                reset_flags <= 0;
                 // the first instruction has not been read yet, so what it is can not matter here
                 if(channel_counter == n_channels-1)begin
                     program_counter <= program_counter+1;

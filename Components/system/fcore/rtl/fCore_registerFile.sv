@@ -17,8 +17,6 @@
 
 module fCore_registerFile #(
     parameter REGISTER_WIDTH = 32,
-    FILE_DEPTH = 12, 
-    REG_PER_CHANNEL = 16, 
     EFI_IMPLEMENTED = 0,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE"
 )(
@@ -28,16 +26,16 @@ module fCore_registerFile #(
     input wire dma_enable,
     input wire [1:0] efi_enable,
     
-    input wire [$clog2(FILE_DEPTH)-1:0] read_addr_a,
+    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] read_addr_a,
     output reg [REGISTER_WIDTH-1:0] read_data_a,
 
-    input wire [$clog2(FILE_DEPTH)-1:0] read_addr_b,
+    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] read_addr_b,
     output reg [REGISTER_WIDTH-1:0] read_data_b,
 
-    input wire [$clog2(FILE_DEPTH)-1:0] dma_read_addr,
+    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] dma_read_addr,
     output reg [REGISTER_WIDTH-1:0] dma_read_data,
 
-    input wire [$clog2(FILE_DEPTH)-1:0] efi_read_addr,
+    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] efi_read_addr,
     output reg [REGISTER_WIDTH-1:0] efi_read_data,
     
     axi_stream.slave write_if,
@@ -49,20 +47,20 @@ module fCore_registerFile #(
 
 
     reg [REGISTER_WIDTH-1:0] ram_a_read_data;
-    reg [$clog2(FILE_DEPTH)-1:0] ram_a_read_addr;
+    reg [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] ram_a_read_addr;
 
     reg [REGISTER_WIDTH-1:0] ram_b_read_data;
-    reg [$clog2(FILE_DEPTH)-1:0] ram_b_read_addr;
+    reg [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] ram_b_read_addr;
 
     axi_stream #(
         .DATA_WIDTH(REGISTER_WIDTH),
-        .DEST_WIDTH($clog2(FILE_DEPTH))
+        .DEST_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) ram_write_if();
 
 
     DP_RAM#(
         .DATA_WIDTH(REGISTER_WIDTH),
-        .ADDR_WIDTH($clog2(FILE_DEPTH))
+        .ADDR_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) mem_a (
         .clk(clock),
         .data_a(ram_write_if.data),
@@ -76,7 +74,7 @@ module fCore_registerFile #(
 
     DP_RAM#(
         .DATA_WIDTH(REGISTER_WIDTH),
-        .ADDR_WIDTH($clog2(FILE_DEPTH))
+        .ADDR_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
     ) mem_b (
         .clk(clock),
         .data_a(ram_write_if.data),
@@ -129,7 +127,7 @@ module fCore_registerFile #(
             dma_read_data <= ram_a_read_data;
             
         end else begin
-            if(write_if.dest % REG_PER_CHANNEL != 0)begin
+            if(write_if.dest % fcore_types::REGISTER_FILE_DEPTH != 0)begin
                 ram_write_if.data <= write_if.data;
             end else begin
                 ram_write_if.data <= 0;

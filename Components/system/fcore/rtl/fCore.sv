@@ -26,17 +26,13 @@ module fCore #(
     parameter INSTRUCTION_WIDTH = 32,
     parameter DATAPATH_WIDTH = 32,
     parameter OPCODE_WIDTH = 5,
-    parameter REGISTER_FILE_DEPTH = 64,
     parameter RECIPROCAL_PRESENT = 0,
     parameter BITMANIP_IMPLEMENTED = 0,
     parameter LOGIC_IMPLEMENTED = 1,
     parameter EFI_IMPLEMENTED = 0,
     parameter CONDITIONAL_SELECT_IMPLEMENTED = 1,
-    parameter FULL_COMPARE = 1,
     parameter TRANSLATION_TABLE_INIT = "TRANSPARENT",
-    parameter MAX_CHANNELS = 4,
     parameter RAW_AXI_ACCESS = 1,
-    parameter N_FLAGS = 16,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE",
     EXACT_ROUNDING = 1,
     string FP_IMPLEMENTATION = "IP"
@@ -46,7 +42,7 @@ module fCore #(
     input wire reset,
     input wire reset_axi,
     input wire run,
-    output wire [$clog2(MAX_CHANNELS+1)-1:0]n_channels,
+    output wire [fcore_types::CHANNEL_ADDRESS_PORTION:0]n_channels,
     output wire done,
     output wire fault,
     output wire efi_start,
@@ -65,19 +61,6 @@ module fCore #(
 
     // Width of the instruction address
     localparam ADDR_WIDTH = $clog2(INSTRUCTION_STORE_SIZE);
-
-    // Width of the address for the single channel register file
-    localparam BASE_REG_ADDR_WIDTH = $clog2(REGISTER_FILE_DEPTH);
-
-    // Additional register address width due to the channelisation
-    localparam CH_ADDRESS_WIDTH = $clog2(MAX_CHANNELS);
-
-    // Overall register address width
-    localparam REG_ADDR_WIDTH = BASE_REG_ADDR_WIDTH+CH_ADDRESS_WIDTH;
-
-    // Size of the register file
-    localparam REG_FILE_SIZE = REGISTER_FILE_DEPTH*MAX_CHANNELS;
-
 
     // Size of the register file
     localparam PIPELINE_DEPTH = RECIPROCAL_PRESENT == 1 ? 8 : 5;
@@ -101,7 +84,7 @@ module fCore #(
 
     axi_stream result();
     axi_stream flags_results();
-    wire [$clog2(MAX_CHANNELS)+4-1:0] flag_address;
+
 
     wire core_stop, decoder_enable;
     wire dma_enable;
@@ -117,10 +100,10 @@ module fCore #(
     wire [DATAPATH_WIDTH-1:0] constant_data_a;
     wire [DATAPATH_WIDTH-1:0] constant_data_b;
 
-    wire [REG_ADDR_WIDTH-1:0] dma_read_addr;
+    wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] dma_read_addr;
     wire [DATAPATH_WIDTH-1:0] dma_read_data;
 
-    wire [REG_ADDR_WIDTH-1:0] efi_read_addr;
+    wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] efi_read_addr;
     wire [DATAPATH_WIDTH-1:0] efi_read_data;
 
     fcore_debug_if debug_bus();
@@ -128,13 +111,12 @@ module fCore #(
     wire [1:0] mem_efi_enable;
     wire [15:0] program_size;
     wire common_io_sel_a, common_io_sel_b;
-
+    wire reset_flags;
 
     axi_stream instruction_stream();
     axi_stream io_mapping();
 
     fCore_ControlUnit #(
-        .MAX_CHANNELS(MAX_CHANNELS),
         .PC_WIDTH(ADDR_WIDTH),
         .INSTRUCTION_WIDTH(INSTRUCTION_WIDTH),
         .EFI_IMPLEMENTED(EFI_IMPLEMENTED)
@@ -153,20 +135,20 @@ module fCore #(
         .load_data(load_data),
         .decoder_enable(decoder_enable),
         .dma_enable(dma_enable),
+        .reset_flags(reset_flags),
         .done(done),
         .fault(fault),
         .instruction_stream(instruction_stream),
         .debug_if(debug_bus)
     );
 
+    fcore_types::flag_operation flag_op, flag_op_data;
+
     fCore_decoder #(
         .INSTRUCTION_WIDTH(INSTRUCTION_WIDTH),
         .DATAPATH_WIDTH(DATAPATH_WIDTH),
         .PC_WIDTH(ADDR_WIDTH),
-        .OPCODE_WIDTH(OPCODE_WIDTH),
-        .REG_ADDR_WIDTH(BASE_REG_ADDR_WIDTH),
-        .CHANNEL_ADDR_WIDTH(CH_ADDRESS_WIDTH),
-        .MAX_CHANNELS(MAX_CHANNELS)
+        .OPCODE_WIDTH(OPCODE_WIDTH)
     ) decoder (
         .clock(clock),
         .reset(reset),
@@ -177,7 +159,7 @@ module fCore #(
         .n_channels(n_channels),
         .exec_opcode(exec_opcode),
         .core_stop(core_stop),
-        .flag_address(flag_address),
+        .flag_op(flag_op),
         .common_io_sel_a(common_io_sel_a),
         .common_io_sel_b(common_io_sel_b),
         .operand_a_if(operand_a),
@@ -202,9 +184,6 @@ module fCore #(
     assign operand_b.ready = operand_b_dly.ready;
 
     reg common_io_sel_a_dly, common_io_sel_b_dly;
-    reg flag_dly;
-
-    wire flag_value;
 
     always_ff@(posedge clock)begin
         common_io_sel_a_dly <= common_io_sel_a;
@@ -217,7 +196,6 @@ module fCore #(
         operand_b_dly.user <= operand_b.user;
         operand_b_dly.valid <= operand_b.valid;
 
-        flag_dly <= flag_value;
     end
 
     always_comb begin
@@ -239,11 +217,9 @@ module fCore #(
 
     fCore_FP_ALU #(
         .OPCODE_WIDTH(OPCODE_WIDTH),
-        .REGISTER_ADDR_WIDTH(REG_ADDR_WIDTH),
         .RECIPROCAL_PRESENT(RECIPROCAL_PRESENT),
         .BITMANIP_IMPLEMENTED(BITMANIP_IMPLEMENTED),
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
-        .FULL_COMPARE(FULL_COMPARE),
         .PIPELINE_DEPTH(PIPELINE_DEPTH),
         .EXACT_ROUNDING(EXACT_ROUNDING),
         .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
@@ -251,7 +227,7 @@ module fCore #(
         .clock(clock),
         .reset(reset),
         .opcode(exec_opcode),
-        .flag_in(flag_dly),
+        .flag_operation(flag_op_data),
         .operand_a(operand_a_dly),
         .operand_b(operand_b_dly),
         .operation(operation_dly),
@@ -268,10 +244,7 @@ module fCore #(
     generate
         if(EFI_IMPLEMENTED == 1) begin
             fCore_efi_memory_handler #(
-                .DATAPATH_WIDTH(DATAPATH_WIDTH),
-                .REG_ADDR_WIDTH(REG_ADDR_WIDTH),
-                .BASE_REG_ADDR_WIDTH(BASE_REG_ADDR_WIDTH),
-                .CH_ADDRESS_WIDTH(CH_ADDRESS_WIDTH)
+                .DATAPATH_WIDTH(DATAPATH_WIDTH)
             )efi_handler(
                 .clock(clock),
                 .reset(reset),
@@ -299,8 +272,6 @@ module fCore #(
     fCore_dma_endpoint #( 
         .BASE_ADDRESS(DMA_BASE_ADDRESS),
         .DATAPATH_WIDTH(DATAPATH_WIDTH),
-        .REG_ADDR_WIDTH(REG_ADDR_WIDTH),
-        .REGISTER_FILE_DEPTH(REGISTER_FILE_DEPTH),
         .TRANSLATION_TABLE_INIT(TRANSLATION_TABLE_INIT),
         .RAW_AXI_ACCESS(RAW_AXI_ACCESS),
         .TRANSLATION_TABLE_INIT_FILE(TRANSLATION_TABLE_INIT_FILE)
@@ -356,23 +327,18 @@ module fCore #(
     );
         
     fCore_flagRegisters #(
-        .N_REGISTERS(N_FLAGS), 
-        .N_CHANNELS(MAX_CHANNELS),
         .ENABLE_DEBUG_INTERFACE(ENABLE_DEBUG_INTERFACE)
     )flags_registers(
         .clock(clock),
-        .reset(reset),
-        .read_addr(flag_address),
-        .read_data(flag_value),
+        .reset(reset_flags),
+        .read_in(flag_op),
+        .read_out(flag_op_data),
         .write_if(flags_results),
         .debug_if(debug_bus)
     );
 
-
     fCore_registerFile #(
         .REGISTER_WIDTH(DATAPATH_WIDTH),
-        .FILE_DEPTH(REG_FILE_SIZE),
-        .REG_PER_CHANNEL(REGISTER_FILE_DEPTH),
         .EFI_IMPLEMENTED(EFI_IMPLEMENTED),
         .ENABLE_DEBUG_INTERFACE(ENABLE_DEBUG_INTERFACE)
     ) registers(
@@ -397,8 +363,7 @@ module fCore #(
     generate
     if(SIM_CONFIG == "TRUE")begin
         fCore_tracer #(
-            .PC_WIDTH(ADDR_WIDTH),
-            .MAX_CHANNELS(MAX_CHANNELS)
+            .PC_WIDTH(ADDR_WIDTH)
         ) tracer (
             .clock(clock),
             .reset(reset),
@@ -407,7 +372,8 @@ module fCore #(
             .instruction_stream(instruction_stream),
             .operand_a(operand_a_dly),
             .operand_b(operand_b_dly),
-            .flag_in(flag_dly),
+            .flag_in_a(flag_op_data.operand_a),
+            .flag_in_b(flag_op_data.operand_b),
             .operation(operation_dly),
             .result(result),
             .efi_arguments(efi_arguments),
@@ -417,6 +383,6 @@ module fCore #(
         );
     end
     endgenerate
-    
+
 
 endmodule

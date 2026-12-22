@@ -23,14 +23,15 @@
 // opposite values of the input, so that it also shows that every channel has its own flags.
 //
 //   instruction layout: [4:0] opcode, [10:5] a, [16:11] b, [22:17] dest, [24:23] common io, [28:25] flag
+//   a comparison only writes a flag, its index is in the dest field. csel reads its flag from [28:25]
 //
 //   r1  input (+1.0 on channel 0, -1.0 on channel 1)
-//   r5  150.0, r6 200.0, r10 1.0
-//   f1  r1 > 0, written by a comparison with the dest r10, which must not be touched
+//   r5  150.0, r6 200.0
+//   f1  r1 > 0
 //   f3  r1 <= 0
-//   r7  csel f1 ? r5 : r6        r8  csel f0 ? r5 : r6 (flag 0 reads as true)
-//   r9  r1 > 0 in flag 0 mode, so the result goes to the register
-//   r10 must still be 1.0
+//   f9  r1 > 0, a high flag index
+//   r7  csel f1 ? r5 : r6
+//   r9  csel f9 ? r5 : r6
 //   r11 csel f1 ? r5 : r6 again  r12 csel f3 ? r5 : r6 (the opposite of r7)
 //   r5, r6 must be unchanged, the select has its own dest
 
@@ -81,8 +82,6 @@ module fCore_csel_flags_tb();
 
     fCore #(
         .FAST_DEBUG("TRUE"),
-        .MAX_CHANNELS(4),
-        .FULL_COMPARE(1),
         .CONDITIONAL_SELECT_IMPLEMENTED(1)
     ) uut(
         .clock(clock),
@@ -146,18 +145,16 @@ module fCore_csel_flags_tb();
 
         ldc(5,  $shortrealtobits(150.0));
         ldc(6,  $shortrealtobits(200.0));
-        ldc(10, $shortrealtobits(1.0));
         nops(10);
 
-        // flag 1 and 3 are set and not the registers: r10 is the dest of the first and must not change
-        emit(enc(OP_BGT, 1, 0, 10, 1));
-        emit(enc(OP_BLE, 1, 0, 0, 3));
-        // flag 0: the result goes to the register
+        // the dest field is the flag the result goes to
+        emit(enc(OP_BGT, 1, 0, 1, 0));
+        emit(enc(OP_BLE, 1, 0, 3, 0));
         emit(enc(OP_BGT, 1, 0, 9, 0));
         nops(10);
 
         emit(enc(OP_CSEL, 5, 6, 7, 1));
-        emit(enc(OP_CSEL, 5, 6, 8, 0));
+        emit(enc(OP_CSEL, 5, 6, 9, 9));
         emit(enc(OP_CSEL, 5, 6, 11, 1));
         emit(enc(OP_CSEL, 5, 6, 12, 3));
         nops(10);
@@ -191,9 +188,7 @@ module fCore_csel_flags_tb();
         on_f3 = positive ? $shortrealtobits(200.0) : $shortrealtobits(150.0);
 
         check(channel, 7,  on_f1, "csel on flag 1");
-        check(channel, 8,  $shortrealtobits(150.0), "csel on flag 0 is unconditional");
-        check(channel, 9,  positive ? 32'hffffffff : 32'h0, "comparison to flag 0 writes the register");
-        check(channel, 10, $shortrealtobits(1.0), "comparison to a flag does not write its dest");
+        check(channel, 9,  on_f1, "csel on flag 9");
         check(channel, 11, on_f1, "second csel on flag 1");
         check(channel, 12, on_f3, "csel on flag 3");
         check(channel, 5,  $shortrealtobits(150.0), "csel does not overwrite operand a");

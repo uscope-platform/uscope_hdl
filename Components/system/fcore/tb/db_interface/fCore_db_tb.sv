@@ -47,7 +47,6 @@ module fCore_db_tb#(parameter EXECUTABLE = "")();
         .BITMANIP_IMPLEMENTED(1),
         .LOGIC_IMPLEMENTED(1),
         .EFI_IMPLEMENTED(1),
-        .FULL_COMPARE(1),
         .CONDITIONAL_SELECT_IMPLEMENTED(1),
         .ENABLE_DEBUG_INTERFACE("TRUE")
     ) uut(
