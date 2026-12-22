@@ -26,18 +26,11 @@ module fCore_flagRegisters #(
     fcore_debug_if.slave debug_if
 );
 
-    reg [2**$bits(read_in.address_a)-1:0] flag_registers = '{default:0};
+    reg flag_registers [2**$bits(read_in.address_a)-1:0] = '{default:0};
 
 
     always_ff @(posedge clock)begin
-        if(reset)begin
-            flag_registers <= '0;
-        end else begin
-            if(write_if.valid)begin
-                flag_registers[write_if.dest] <= write_if.data[0];
-            end
-        end
-
+          if(write_if.valid) flag_registers[write_if.dest] <= write_if.data[0];
 
         read_out <= read_in;
         read_out.operand_a <= flag_registers[read_in.address_a];
