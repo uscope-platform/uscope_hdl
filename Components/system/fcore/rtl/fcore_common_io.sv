@@ -26,7 +26,7 @@ module fCore_common_io #(
     input wire core_done,
     axi_stream dma_in,
     input wire [$clog2(N_IO)-1:0] read_address_a,
-    input wire [$clog2(N_IO)-1:0] read_address_b
+    input wire [$clog2(N_IO)-1:0] read_address_b,
     output reg [31:0] read_data_a,
     output reg [31:0] read_data_b
 );

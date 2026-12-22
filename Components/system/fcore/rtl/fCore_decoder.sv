@@ -101,6 +101,14 @@ module fCore_decoder #(
 
     wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] channel_offset = 2**fcore_types::BASE_REGISTER_ADDRESS_PORTION*channel_address;
 
+    initial begin
+        flag_op.address_a = 0;
+        flag_op.address_b = 0;
+        flag_op.valid = 0;
+        flag_op.destination_register = 0;
+        flag_op.truth_table = 0;
+    end
+
     always@(posedge clock)begin
         core_stop <= 0;
         exec_opcode <= 0;
@@ -178,7 +186,7 @@ module fCore_decoder #(
                 end
                 fcore_isa::LDC:begin
                     operand_a_if.dest <= load_data;
-                    operand_a_if.user <= operand_a+channel_offset);
+                    operand_a_if.user <= operand_a+channel_offset;
                     operand_a_if.valid <= 1;
                 end
                 fcore_isa::BGT:begin
