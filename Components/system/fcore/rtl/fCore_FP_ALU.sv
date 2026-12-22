@@ -19,13 +19,13 @@ import fcore_isa::*;
 module fCore_FP_ALU #(
     parameter DATAPATH_WIDTH =32,
     PIPELINE_DEPTH=5,
+    OPCODE_WIDTH=8, 
     REGISTER_ADDR_WIDTH = 8,
     RECIPROCAL_PRESENT=0,
     BITMANIP_IMPLEMENTED = 0,
     LOGIC_IMPLEMENTED = 0,
     CONDITIONAL_SELECT_IMPLEMENTED = 1,
-    EXACT_ROUNDING = 1,
-    string FP_IMPLEMENTATION = "IP"
+    EXACT_ROUNDING = 1
 )(
     input wire clock,
     input wire reset,
@@ -39,7 +39,7 @@ module fCore_FP_ALU #(
 );
 
 
-    reg [fcore_types::OPCODE_WIDTH-1:0] opcode_del = 0;
+    reg [OPCODE_WIDTH-1:0] opcode_del = 0;
 
     always_ff@(posedge clock) begin
         opcode_del <= opcode;
@@ -121,64 +121,55 @@ module fCore_FP_ALU #(
     wire compare_enable;
     assign compare_enable = opcode_del == fcore_isa::BGT | opcode_del == fcore_isa::BLE | opcode_del == fcore_isa::BEQ | opcode_del == fcore_isa::BNE;
 
-        fcore_adder_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
-        ) adder (
+        fp_add adder (
             .clock(clock),
-            .reset(reset),
             .enable(add_enable),
-            .operand_a(operand_a),
-            .operand_b(operand_b),
-            .operation(operation),
-            .result(add_result)
+            .in_a(operand_a),
+            .in_b(operand_b),
+            .operation(operation.data),
+            .out(add_result)
         );
 
-        fcore_itf_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        fp_itf #(
+            .INPUT_WIDTH(32),
+            .FORWARD_USER("TRUE")
         ) itf (
             .clock(clock),
             .reset(reset),
             .enable(itf_enable),
-            .operand_a(operand_a),
-            .result(itf_result)
+            .in(operand_a),
+            .out(itf_result)
         );
 
-
-        fcore_fti_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
-        ) fti (
+        fp_fti fti (
             .clock(clock),
             .reset(reset),
             .enable(fti_enable),
-            .operand_a(operand_b),
-            .result(fti_result)
+            .in(operand_b),
+            .out(fti_result)
         );
 
-        fcore_multiplier_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION),
-                .FLUSH_DENORMALS(1)
+        fp_mul #(
+            .FLUSH_DENORMALS(1)
         ) multiplier (
             .clock(clock),
-            .reset(reset),
             .enable(mul_enable),
-            .operand_a(operand_a),
-            .operand_b(operand_b),
-            .result(mul_result)
+            .in_a(operand_a),
+            .in_b(operand_b),
+            .out(mul_result)
         );
-
 
     generate 
         if(RECIPROCAL_PRESENT==1)begin
-            fcore_reciprocal_ip #(
-                .FP_IMPLEMENTATION(FP_IMPLEMENTATION),
-                .EXACT_ROUNDING(EXACT_ROUNDING),
-                .FLUSH_DENORMALS(1)
+            fp_reciprocal #(
+                .FLUSH_DENORMALS(1),
+                .EXACT_ROUNDING(EXACT_ROUNDING)
             ) reciprocal (
                 .clock(clock),
                 .reset(reset),
                 .enable(rec_enable),
-                .operand_a(operand_a),
-                .result(reciprocal_result)
+                .in(operand_a),
+                .out(reciprocal_result)
             );
         end else begin
             assign reciprocal_result.valid = 0;

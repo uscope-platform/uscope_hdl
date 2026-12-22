@@ -43,8 +43,7 @@ module fcore_complex #(
     parameter RAW_AXI_ACCESS = 0,
     parameter ENABLE_ASSERTIONS = 1,
     EXACT_ROUNDING = 1,
-    integer HALT_ON_FAULT = 0,
-    string FP_IMPLEMENTATION = "IP"
+    integer HALT_ON_FAULT = 0
 )(
     input wire core_clock,
     input wire interface_clock,
@@ -224,8 +223,7 @@ module fcore_complex #(
         .TRANSLATION_TABLE_INIT(TRANSLATION_TABLE_INIT),
         .RAW_AXI_ACCESS(RAW_AXI_ACCESS),
         .EXACT_ROUNDING(EXACT_ROUNDING),
-        .HALT_ON_FAULT(HALT_ON_FAULT),
-        .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
+        .HALT_ON_FAULT(HALT_ON_FAULT)
     )  core (
         .clock(core_clock),
         .axi_clock(interface_clock),
