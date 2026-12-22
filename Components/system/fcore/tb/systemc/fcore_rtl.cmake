@@ -38,11 +38,11 @@ set(FCORE_RTL
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ControlUnit.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_decoder.sv
-    ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_pipeline_tracker.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_FP_ALU.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_bitmanip_unit.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_compare_unit.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_logic_unit.sv
+    ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_flagRegisters.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_registerFile.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_dma_endpoint.sv
     ${SCTB_COMPONENTS}/system/fcore/rtl/fcore_common_io.sv
