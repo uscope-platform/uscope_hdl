@@ -21,6 +21,7 @@ module fp_fti_tb();
     ) dut (
         .clock(clk),
         .reset(rst),
+        .enable(1),
         .in(dut_in),
         .out(dut_out)
     );

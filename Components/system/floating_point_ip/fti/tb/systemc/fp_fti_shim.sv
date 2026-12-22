@@ -55,6 +55,7 @@ module fp_fti_shim (
     fp_fti dut (
         .clock(clock),
         .reset(reset),
+        .enable(1),
         .in(in),
         .out(out)
     );

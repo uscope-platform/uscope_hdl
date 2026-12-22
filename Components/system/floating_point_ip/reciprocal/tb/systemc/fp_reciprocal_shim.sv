@@ -57,6 +57,7 @@ module fp_reciprocal_shim (
     )dut (
         .clock(clock),
         .reset(reset),
+        .enable(1),
         .in(in),
         .out(out)
     );

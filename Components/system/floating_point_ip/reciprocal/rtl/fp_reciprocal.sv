@@ -25,6 +25,7 @@ module fp_reciprocal #(
 )(
     input wire clock,
     input wire reset,
+    input wire enable,
     axi_stream.slave in,
     axi_stream.master out
 );
@@ -91,8 +92,8 @@ module fp_reciprocal #(
 
     always_ff @(posedge clock) begin
         if(out.ready) begin
-            s0.valid <= in.valid;
-            if(in.valid)begin
+            s0.valid <= in.valid & enable;
+            if(in.valid & enable)begin
                 s0.data <= input_mantissa;
                 // the exponent of the result of a mantissa below 1.0, the one of a mantissa of 1.0 is one higher
                 s0.user <= {in.user, in.data[31], 10'sd253 - input_exponent, 3'(input_type)};

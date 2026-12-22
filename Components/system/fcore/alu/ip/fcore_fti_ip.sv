@@ -34,7 +34,8 @@ module fcore_fti_ip #(
     fp_fti converter (
         .clock(clock),
         .reset(reset),
-        .in(enabled_operand_a),
+        .enable(enable),
+        .in(operand_a),
         .out(result)
     );
 end else begin

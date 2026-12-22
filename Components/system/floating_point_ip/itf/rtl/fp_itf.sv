@@ -24,6 +24,7 @@ module fp_itf #(
 ) (
     input wire clock,
     input wire reset,
+    input wire enable,
     axi_stream.slave in,
     axi_stream.master out
 );
@@ -75,7 +76,7 @@ module fp_itf #(
         if (!reset) begin
             stage_1.valid <= 0;
         end else begin
-            stage_1.valid <= in.valid;
+            stage_1.valid <= in.valid & enable;
             stage_1.user  <= in.data[INPUT_WIDTH-1];
 
             if(in.data[INPUT_WIDTH-1])begin

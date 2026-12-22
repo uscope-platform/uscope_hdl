@@ -20,6 +20,7 @@ module fp_fti #(
 ) (
     input wire clock,
     input wire reset,
+    input wire enable,
     axi_stream.slave in,
     axi_stream.master out
 );
@@ -44,11 +45,11 @@ reg s1_tlast;
 ////////////////////////////////////////////////////////
 
 always_ff @(posedge clock)begin
-    stage_1_valid <= in.valid;
+    stage_1_valid <= in.valid & enable;
     s1_user <= in.user;
     s1_dest <= in.dest;
     s1_tlast <= in.tlast;
-    if(in.valid)begin
+    if(in.valid & enable)begin
         mantissa <= {1, in.data[22:0]};
         exponent <=  $signed({1'b0, in.data[30:23]})-9'sd127;
         subnormal <= in.data[30:23] == 0;

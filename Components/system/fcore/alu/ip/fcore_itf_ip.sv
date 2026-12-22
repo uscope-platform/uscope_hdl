@@ -41,7 +41,8 @@ module fcore_itf_ip #(
         ) converter (
             .clock(clock),
             .reset(reset),
-            .in(enabled_operand_a),
+            .enable(enable),
+            .in(operand_a),
             .out(result)
         );
 

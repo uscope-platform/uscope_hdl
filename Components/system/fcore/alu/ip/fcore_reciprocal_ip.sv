@@ -42,7 +42,8 @@ module fcore_reciprocal_ip #(
         ) reciprocal (
             .clock(clock),
             .reset(reset),
-            .in(enabled_operand_a),
+            .enable(enable),
+            .in(operand_a),
             .out(result)
         );
     end else begin

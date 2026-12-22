@@ -10,6 +10,7 @@ module q015_fp_itf_tb();
         .FIXED_POINT_Q015(1)
     ) dut (
         .clock(clk),
+        .enable(1),
         .reset(rst),
         .in(dut_in),
         .out(dut_out)

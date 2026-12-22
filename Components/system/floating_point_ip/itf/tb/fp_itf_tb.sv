@@ -11,6 +11,7 @@ module fp_itf_tb();
         .INPUT_WIDTH(32)
     ) dut (
         .clock(clk),
+        .enable(1),
         .reset(rst),
         .in(dut_in),
         .out(dut_out)
