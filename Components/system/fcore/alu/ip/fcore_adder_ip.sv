@@ -53,8 +53,8 @@ module fcore_adder_ip #(
         fp_add adder (
             .clock(clock),
             .enable(enable),
-            .in_a(enabled_operand_a),
-            .in_b(enabled_operand_b),
+            .in_a(operand_a),
+            .in_b(operand_b),
             .operation(operation.data),
             .out(result)
         );
