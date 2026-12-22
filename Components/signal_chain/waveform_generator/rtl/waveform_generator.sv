@@ -63,6 +63,10 @@ module waveform_generator #(
 
 
 
+    // some tools reject $bits() of an interface member in a parameter (HIERPARAM), so the width is taken from a local signal
+    wire [$bits(data_out.data)-1:0] width_probe;
+    localparam integer DATA_WIDTH = $bits(width_probe);
+
     axi_stream channel_out [N_OUTPUTS]();
 
     initial active = 0;
@@ -84,7 +88,7 @@ module waveform_generator #(
         for (output_idx = 0; output_idx<N_OUTPUTS; output_idx++) begin
 
             // indexed by shape: 0 square, 1 sine, 2 triangle
-            axi_stream #(.DATA_WIDTH($bits(data_out.data))) shapes[3]();
+            axi_stream #(.DATA_WIDTH(DATA_WIDTH)) shapes[3]();
 
             square_core #(
                 .N_PARAMETERS(N_PARAMETERS),
@@ -121,7 +125,7 @@ module waveform_generator #(
 
             axi_stream_mux #(
                 .N_STREAMS(3),
-                .DATA_WIDTH($bits(data_out.data)),
+                .DATA_WIDTH(DATA_WIDTH),
                 .DEST_WIDTH(32),
                 .USER_WIDTH(32),
                 .BUFFERED(0)
@@ -139,8 +143,8 @@ module waveform_generator #(
     axi_stream serialized_out();
 
     axi_stream_combiner #(
-        .INPUT_DATA_WIDTH($bits(data_out.data)),
-        .OUTPUT_DATA_WIDTH($bits(data_out.data)),
+        .INPUT_DATA_WIDTH(DATA_WIDTH),
+        .OUTPUT_DATA_WIDTH(DATA_WIDTH),
         .DEST_WIDTH(32),
         .USER_WIDTH(32),
         .N_STREAMS(N_OUTPUTS)

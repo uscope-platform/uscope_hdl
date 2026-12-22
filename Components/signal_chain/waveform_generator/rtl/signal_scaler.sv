@@ -23,8 +23,12 @@ module signal_scaler(
     axi_stream.slave in,
     axi_stream.master out
 );
-    localparam signed [$bits(in.data)-1:0] MAX_VALUE = (1 << ($bits(in.data)-1)) - 1;
-    localparam signed [$bits(in.data)-1:0] MIN_VALUE = -(1 << ($bits(in.data)-1));
+    // some tools reject $bits() of an interface member in a parameter (HIERPARAM), so the width is taken from a local signal
+    wire [$bits(in.data)-1:0] width_probe;
+    localparam integer DATA_WIDTH = $bits(width_probe);
+
+    localparam signed [DATA_WIDTH-1:0] MAX_VALUE = (1 << (DATA_WIDTH-1)) - 1;
+    localparam signed [DATA_WIDTH-1:0] MIN_VALUE = -(1 << (DATA_WIDTH-1));
 
 
     reg signed [2*$bits(in.data)-1:0] product = 0;

@@ -48,6 +48,10 @@ module sine_core #(
         data_out.user = 0;
     end
 
+    // some tools reject $bits() of an interface member in a parameter (HIERPARAM), so the width is taken from a local signal
+    wire [$bits(data_out.data)-1:0] width_probe;
+    localparam integer DATA_WIDTH = $bits(width_probe);
+
     reg [PHASE_ACCUMULATOR_WIDTH-1:0] angle = 0;
     wire [$bits(data_out.data)-1:0] raw_cos, raw_cos_next;
 
@@ -70,7 +74,7 @@ module sine_core #(
 
    
 
-    axi_stream #(.DATA_WIDTH($bits(data_out.data))) unscaled_out();
+    axi_stream #(.DATA_WIDTH(DATA_WIDTH)) unscaled_out();
 
     always_ff@(posedge clock) begin
         if(trigger)begin
@@ -100,7 +104,7 @@ module sine_core #(
     sine_lut #(
         .LUT_DEPTH(LUT_DEPTH),
         .INPUT_DATA_WIDTH(lut_angle_width),
-        .OUTPUT_WIDTH($bits(data_out.data))
+        .OUTPUT_WIDTH(DATA_WIDTH)
     )lut (
         .angle(lut_angle),
         .cos(raw_cos),
@@ -108,7 +112,7 @@ module sine_core #(
     );
 
     interpolating_enhancer #(
-        .DATA_WIDTH($bits(data_out.data))
+        .DATA_WIDTH(DATA_WIDTH)
     )interpolation(
         .clock(clock),
         .cos(raw_cos),
