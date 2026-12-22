@@ -48,10 +48,11 @@ module FP_saturator_tb();
 
     FP_saturator #(
         .DATA_WIDTH(32),
-        .REG_ADDR_WIDTH(4)
+        .SELCTION_DEST(6)
     ) UUT(
         .clock(clk),
         .reset(reset),
+        .enable(1'b1),
         .operand_a(op_a),
         .operand_b(op_b),
         .operation(operation),
@@ -61,10 +62,11 @@ module FP_saturator_tb();
 
     FP_saturator #(
         .DATA_WIDTH(32),
-        .REG_ADDR_WIDTH(4)
+        .SELCTION_DEST(6)
     ) UUT2(
         .clock(clk),
         .reset(reset),
+        .enable(1'b1),
         .operand_a(result.data),
         .operand_b(op_b2),
         .operation(operation2),

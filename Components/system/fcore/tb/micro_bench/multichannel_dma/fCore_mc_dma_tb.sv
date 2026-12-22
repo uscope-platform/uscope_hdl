@@ -18,7 +18,7 @@
 `include "axis_BFM.svh"
 `include "axi_full_bfm.svh"
 
-module fCore_mc_dma_tb();
+module fCore_mc_dma_tb#(parameter EXECUTABLE = "")();
 
 
     reg clock, reset, run, done, efi_start;
@@ -61,7 +61,6 @@ module fCore_mc_dma_tb();
 
     fCore #(
         .FAST_DEBUG("TRUE"),
-        .MAX_CHANNELS(9),
         .CONDITIONAL_SELECT_IMPLEMENTED(1)
     ) uut(
         .clock(clock),
@@ -158,7 +157,7 @@ module fCore_mc_dma_tb();
     reg [31:0] prog [179:0];
 
     initial begin
-        $readmemh("/home/fils/git/uscope_hdl/public/Components/system/fcore/tb/micro_bench/multichannel_dma/mc_dma.mem", prog);
+        $readmemh($sformatf("%s/tb/micro_bench/multichannel_dma/mc_dma.mem", EXECUTABLE), prog);
         #50.5;
         for(integer i = 0; i<30; i++)begin
             #5 bfm_in.write(i*4, prog[i]);

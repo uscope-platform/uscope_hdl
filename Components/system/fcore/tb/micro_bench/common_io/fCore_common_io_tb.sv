@@ -57,7 +57,6 @@ module fCore_common_io_tb#(parameter EXECUTABLE = "")();
 
     fCore #(
         .FAST_DEBUG("TRUE"),
-        .MAX_CHANNELS(9),
         .RECIPROCAL_PRESENT(1),
         .BITMANIP_IMPLEMENTED(1),
         .LOGIC_IMPLEMENTED(1),
