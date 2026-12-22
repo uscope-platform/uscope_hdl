@@ -83,9 +83,10 @@ module fp_add_shim (
 
     fp_add dut (
         .clock(clock),
+        .enable(1),
         .in_a(in_a),
         .in_b(in_b),
-        .operation(operation),
+        .operation(operation.data),
         .out(out)
     );
 

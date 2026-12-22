@@ -21,9 +21,10 @@ module fp_add #(
     string FORWARD_TLAST = "A"
 )(
     input wire clock,
+    input wire enable,
+    input wire operation,
     axi_stream.slave in_a,
     axi_stream.slave in_b,
-    axi_stream.slave operation,
     axi_stream.master out
 );
 
@@ -34,14 +35,13 @@ module fp_add #(
     // the three inputs are expected to be valid together
     assign in_a.ready = out.ready;
     assign in_b.ready = out.ready;
-    assign operation.ready = out.ready;
 
     wire inputs_valid;
-    assign inputs_valid = in_a.valid & in_b.valid & operation.valid;
+    assign inputs_valid = in_a.valid & in_b.valid & enable;
 
     // infinities and NaNs skip the datapath, the result is decided on the inputs and carried to the output
     wire in_b_sign;
-    assign in_b_sign = in_b.data[31] ^ operation.data[0];
+    assign in_b_sign = in_b.data[31] ^ operation;
 
     wire a_is_nan, a_is_infinity, b_is_nan, b_is_infinity;
     assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
