@@ -106,10 +106,11 @@ module noise_generator #(
 
     wire [N_PRBS_GENERATORS-1:0] generators_out;
 
-    reg [15:0] gaussian_erf [65535:0];
+    // the inverse cdf is odd: erf[i] = -erf[65535-i], so only the upper half (the positive values, 0 to 32767) is stored
+    reg [14:0] gaussian_erf [32767:0];
 
     initial begin
-        $readmemh("erf.mem", gaussian_erf);
+        $readmemh("erf_half.mem", gaussian_erf);
     end
 
 
@@ -127,7 +128,11 @@ module noise_generator #(
         generator_out.dest = 0;
         generator_out.user = get_axis_metadata(16, 0, 0);
     end
-    wire [15:0] noise_gen_out = GAUSSIAN_OUT == 1 ? gaussian_erf[generators_out]: generators_out;
+    // the msb is the sign: the upper half is read directly, the lower one is the negated mirror image (65535-i is ~i[14:0] in the upper half)
+    wire [14:0] erf_address = generators_out[15] ? generators_out[14:0] : ~generators_out[14:0];
+    wire [14:0] erf_magnitude = gaussian_erf[erf_address];
+    wire [15:0] erf_value = generators_out[15] ? {1'b0, erf_magnitude} : -{1'b0, erf_magnitude};
+    wire [15:0] noise_gen_out = GAUSSIAN_OUT == 1 ? erf_value : generators_out;
     generate
         genvar i;
 
