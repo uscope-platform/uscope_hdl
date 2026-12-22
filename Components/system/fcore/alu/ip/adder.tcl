@@ -1,5 +1,5 @@
 proc adder {name adder_latency} {
-    create_ip -name floating_point -vendor xilinx.com -library ip -version 7.1 -module_name $name
+    create_ip -name floating_point -vendor xilinx.com -library ip -version 7.2 -module_name $name
 
     set_property -dict [list \
         CONFIG.Operation_Type {Add_Subtract} \
