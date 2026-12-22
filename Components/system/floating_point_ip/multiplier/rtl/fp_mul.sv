@@ -24,6 +24,7 @@ module fp_mul #(
     parameter integer FLUSH_DENORMALS = 1
 )  (
     input wire clock,
+    input wire enable,
     axi_stream.slave in_a,
     axi_stream.slave in_b,
     axi_stream.master out
@@ -37,7 +38,7 @@ module fp_mul #(
     assign in_b.ready = out.ready;
 
     wire inputs_valid;
-    assign inputs_valid = in_a.valid & in_b.valid;
+    assign inputs_valid = in_a.valid & in_b.valid & enable;
 
     /////////////////////////////////////////
     //   stage 0: extract fp components    //

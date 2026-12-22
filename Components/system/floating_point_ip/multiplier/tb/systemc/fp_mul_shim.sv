@@ -69,6 +69,7 @@ module fp_mul_shim #(
         .FLUSH_DENORMALS(FLUSH_DENORMALS)
     ) dut (
         .clock(clock),
+        .enable(1),
         .in_a(in_a),
         .in_b(in_b),
         .out(out)

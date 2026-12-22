@@ -48,8 +48,9 @@ module fcore_multiplier_ip #(
             .FLUSH_DENORMALS(FLUSH_DENORMALS)
         ) multiplier (
             .clock(clock),
-            .in_a(enabled_operand_a),
-            .in_b(enabled_operand_b),
+            .enable(enable),
+            .in_a(operand_a),
+            .in_b(operand_b),
             .out(result)
         );
     end else begin
