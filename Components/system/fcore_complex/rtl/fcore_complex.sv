@@ -25,8 +25,6 @@ module fcore_complex #(
     parameter INSTRUCTION_STORE_SIZE = 4096,
     parameter INSTRUCTION_WIDTH = 32,
     parameter DATAPATH_WIDTH = 32,
-    parameter OPCODE_WIDTH = 5,
-    parameter REGISTER_FILE_DEPTH = 64,
     parameter RECIPROCAL_PRESENT = 0,
     parameter BITMANIP_IMPLEMENTED = 0,
     parameter LOGIC_IMPLEMENTED = 1,
@@ -45,6 +43,7 @@ module fcore_complex #(
     parameter RAW_AXI_ACCESS = 0,
     parameter ENABLE_ASSERTIONS = 1,
     EXACT_ROUNDING = 1,
+    integer HALT_ON_FAULT = 0,
     string FP_IMPLEMENTATION = "IP"
 )(
     input wire core_clock,
@@ -217,8 +216,6 @@ module fcore_complex #(
         .INSTRUCTION_STORE_SIZE(INSTRUCTION_STORE_SIZE),
         .INSTRUCTION_WIDTH(INSTRUCTION_WIDTH),
         .DATAPATH_WIDTH(DATAPATH_WIDTH),
-        .OPCODE_WIDTH(OPCODE_WIDTH),
-        .REGISTER_FILE_DEPTH(REGISTER_FILE_DEPTH),
         .RECIPROCAL_PRESENT(RECIPROCAL_PRESENT),
         .BITMANIP_IMPLEMENTED(BITMANIP_IMPLEMENTED),
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
@@ -227,6 +224,7 @@ module fcore_complex #(
         .TRANSLATION_TABLE_INIT(TRANSLATION_TABLE_INIT),
         .RAW_AXI_ACCESS(RAW_AXI_ACCESS),
         .EXACT_ROUNDING(EXACT_ROUNDING),
+        .HALT_ON_FAULT(HALT_ON_FAULT),
         .FP_IMPLEMENTATION(FP_IMPLEMENTATION)
     )  core (
         .clock(core_clock),

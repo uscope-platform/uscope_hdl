@@ -19,7 +19,6 @@ import fcore_isa::*;
 module fCore_FP_ALU #(
     parameter DATAPATH_WIDTH =32,
     PIPELINE_DEPTH=5,
-    OPCODE_WIDTH=8, 
     REGISTER_ADDR_WIDTH = 8,
     RECIPROCAL_PRESENT=0,
     BITMANIP_IMPLEMENTED = 0,
@@ -30,7 +29,7 @@ module fCore_FP_ALU #(
 )(
     input wire clock,
     input wire reset,
-    input wire [OPCODE_WIDTH-1:0] opcode,
+    input wire [fcore_types::OPCODE_WIDTH-1:0] opcode,
     input fcore_types::flag_operation flag_operation,
     axi_stream.slave operand_a,
     axi_stream.slave operand_b,
@@ -40,7 +39,7 @@ module fCore_FP_ALU #(
 );
 
 
-    reg [OPCODE_WIDTH-1:0] opcode_del = 0;
+    reg [fcore_types::OPCODE_WIDTH-1:0] opcode_del = 0;
 
     always_ff@(posedge clock) begin
         opcode_del <= opcode;

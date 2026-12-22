@@ -60,11 +60,14 @@ endinterface //fcore_debug_if
 
 package fcore_types;
     
+
+
     // Maximum number of supported channels
 
     localparam integer N_FLAGS = 16;
     localparam integer MAXIMUM_CHANNELS = 16;
     localparam integer REGISTER_FILE_DEPTH = 64;
+    localparam integer OPCODE_WIDTH = 5;
 
     localparam integer BASE_REGISTER_ADDRESS_PORTION = $clog2(REGISTER_FILE_DEPTH);
     localparam integer CHANNEL_ADDRESS_PORTION = $clog2(MAXIMUM_CHANNELS);
@@ -75,10 +78,36 @@ package fcore_types;
     // Size of the register file
     localparam REGISTER_FILE_SIZE = REGISTER_FILE_DEPTH*MAXIMUM_CHANNELS;
 
-    
+    typedef enum bit [OPCODE_WIDTH-1:0] { 
+        nop = 0,
+        add = 1,
+        sub = 2,
+        mul = 3,
+        itf = 4,
+        fti = 5,
+        ldc = 6,
+        lflag = 7,
+        bgt = 8,
+        ble = 9,
+        beq = 10,
+        bne = 11,
+        stop = 12,
+        land = 13,
+        lor = 14,
+        lnot = 15,
+        satp = 16,
+        satn = 17,
+        rec = 18,
+        popcnt = 19,
+        abs = 20,
+        efi = 21,
+        bset = 22,
+        bsel = 25,
+        lxor = 26,
+        csel = 27
+    } opcode_t;
 
-
-    typedef struct packed{
+    typedef struct packed {
         bit [FLAG_ADDRESS_WIDTH-1:0] address_a;
         bit [FLAG_ADDRESS_WIDTH-1:0] address_b;
         bit [FLAG_ADDRESS_WIDTH-1:0] destination_register;
@@ -88,4 +117,14 @@ package fcore_types;
         reg valid;
     } flag_operation;
 
-endpackage;
+    typedef struct packed {
+        
+        bit [REGISTER_ADDRESS_WIDTH-1:0] address_a;
+        bit [REGISTER_ADDRESS_WIDTH-1:0] address_b;
+        bit [REGISTER_ADDRESS_WIDTH-1:0] destination;
+        bit [31:0] operand_a;
+        bit [31:0] operand_b;
+        opcode_t opcode;
+    } register_operation;
+
+endpackage

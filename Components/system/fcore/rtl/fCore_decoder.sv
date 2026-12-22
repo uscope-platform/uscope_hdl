@@ -14,13 +14,12 @@
 // limitations under the License.
 
 `timescale 10ns / 1ns
-import fcore_isa::*;
 
 module fCore_decoder #(
-    parameter INSTRUCTION_WIDTH = 16,
-    DATAPATH_WIDTH = 16,
-    PC_WIDTH = 12, 
-    OPCODE_WIDTH = 4
+    parameter integer INSTRUCTION_WIDTH = 16,
+    integer DATAPATH_WIDTH = 16,
+    integer PC_WIDTH = 12,
+    integer HALT_ON_FAULT = 0
 )(
     input wire clock,
     input wire reset,
@@ -28,11 +27,12 @@ module fCore_decoder #(
     input wire [$clog2(fcore_types::MAXIMUM_CHANNELS+1)-1:0] n_channels,
     input wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] writeback_addr,
     input wire [INSTRUCTION_WIDTH-1:0] load_data,
-    output reg [OPCODE_WIDTH-1:0] exec_opcode,
+    output reg [fcore_types::OPCODE_WIDTH-1:0] exec_opcode,
     output reg common_io_sel_a,
     output reg common_io_sel_b,
     output reg common_io_sel_c,
     output reg core_stop,
+    output reg fault,
     output fcore_types::flag_operation flag_op,
     axi_stream.slave instruction_stream,
     axi_stream.master operand_a_if,
@@ -44,57 +44,26 @@ module fCore_decoder #(
 
 
 
-    typedef enum logic [OPCODE_WIDTH-1:0] {
-        NOP = 0,
-        ADD = 1,
-        SUB = 2,
-        MUL = 3,
-        ITF = 4,
-        FTI = 5,
-        LDC = 6,
-        BGT = 8,
-        BLE = 9,
-        BEQ = 10,
-        BNE = 11,
-        STOP = 12,
-        LAND = 13,
-        LOR = 14,
-        LNOT = 15,
-        SATP = 16,
-        SATN = 17,
-        REC = 18,
-        POPCNT = 19,
-        ABS = 20,
-        EFI = 21,
-        BSET = 22,
-        BSEL = 25,
-        LXOR = 26,
-        CSEL = 27
-     } opcode_t;
 
-
-
-    
-
-    opcode_t opcode;
-    assign opcode = opcode_t'(instruction_stream.data[OPCODE_WIDTH-1:0]);
+    fcore_types::opcode_t opcode;
+    assign opcode = fcore_types::opcode_t'(instruction_stream.data[fcore_types::OPCODE_WIDTH-1:0]);
 
 
     wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] operand_a;
-    assign operand_a = instruction_stream.data[OPCODE_WIDTH +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
+    assign operand_a = instruction_stream.data[fcore_types::OPCODE_WIDTH +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
 
     wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] operand_b;
-    assign operand_b = instruction_stream.data[OPCODE_WIDTH +fcore_types::BASE_REGISTER_ADDRESS_PORTION +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
+    assign operand_b = instruction_stream.data[fcore_types::OPCODE_WIDTH +fcore_types::BASE_REGISTER_ADDRESS_PORTION +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
 
     wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] alu_dest;
-    assign alu_dest  = instruction_stream.data[OPCODE_WIDTH + 2*fcore_types::BASE_REGISTER_ADDRESS_PORTION +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
+    assign alu_dest  = instruction_stream.data[fcore_types::OPCODE_WIDTH + 2*fcore_types::BASE_REGISTER_ADDRESS_PORTION +: fcore_types::BASE_REGISTER_ADDRESS_PORTION];
 
     wire common_io_a, common_io_b;
-    assign common_io_a = instruction_stream.data[(OPCODE_WIDTH+3*fcore_types::BASE_REGISTER_ADDRESS_PORTION-1)+1];
-    assign common_io_b = instruction_stream.data[(OPCODE_WIDTH+3*fcore_types::BASE_REGISTER_ADDRESS_PORTION-1)+2];
+    assign common_io_a = instruction_stream.data[(fcore_types::OPCODE_WIDTH+3*fcore_types::BASE_REGISTER_ADDRESS_PORTION-1)+1];
+    assign common_io_b = instruction_stream.data[(fcore_types::OPCODE_WIDTH+3*fcore_types::BASE_REGISTER_ADDRESS_PORTION-1)+2];
 
     wire [3:0] flag_sel;
-    assign flag_sel = instruction_stream.data[OPCODE_WIDTH + 3*fcore_types::BASE_REGISTER_ADDRESS_PORTION + 2 +: 4];
+    assign flag_sel = instruction_stream.data[fcore_types::OPCODE_WIDTH + 3*fcore_types::BASE_REGISTER_ADDRESS_PORTION + 2 +: 4];
 
     wire [fcore_types::CHANNEL_ADDRESS_PORTION-1:0] channel_address;
     assign channel_address = instruction_stream.dest;
@@ -112,6 +81,7 @@ module fCore_decoder #(
     always@(posedge clock)begin
         core_stop <= 0;
         exec_opcode <= 0;
+        fault <= 0;
         operand_a_if.valid <= 0;
         operand_b_if.valid <= 0;
         operation_if.valid <= 0;
@@ -121,9 +91,8 @@ module fCore_decoder #(
         flag_op.valid <= 0;
         if(enable)begin
             exec_opcode <= opcode;
-            //$cast(current_operation, opcode);
             case(opcode)
-                fcore_isa::ADD: begin
+                fcore_types::add: begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -135,7 +104,7 @@ module fCore_decoder #(
                     operation_if.data <= 0;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::SUB: begin
+                fcore_types::sub: begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -147,7 +116,7 @@ module fCore_decoder #(
                     operation_if.data <= 1;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::MUL: begin
+                fcore_types::mul: begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -158,25 +127,25 @@ module fCore_decoder #(
                     operand_b_if.valid <= 1;
                     operand_b_if.user <= operand_b+channel_offset;
                 end
-                fcore_isa::REC: begin
+                fcore_types::rec: begin
                     common_io_sel_a <= common_io_a;
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= operand_b+channel_offset;
                     operand_a_if.valid <= 1;
                 end
-                fcore_isa::FTI:begin
+                fcore_types::fti:begin
                     common_io_sel_b <= common_io_a;
                     operand_b_if.dest <= operand_a+channel_offset;
                     operand_b_if.user <= operand_b+channel_offset;
                     operand_b_if.valid <= 1;
                 end
-                fcore_isa::ITF:begin
+                fcore_types::itf:begin
                     common_io_sel_a <= common_io_a;
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= operand_b+channel_offset;
                     operand_a_if.valid <= 1;
                 end
-                fcore_isa::LFLAG:begin
+                fcore_types::lflag:begin
                     // the flags to read, the result and its destination come out of the flag file and the streams together
                     flag_op.address_a <= {channel_address, operand_a[3:0]};
                     flag_op.address_b <= {channel_address, operand_b[3:0]};
@@ -184,12 +153,12 @@ module fCore_decoder #(
                     flag_op.destination_register <= {channel_address, alu_dest[3:0]};
                     flag_op.truth_table <= flag_sel;  // truth table of the function: result = flag_sel[{flag_a, flag_b}]
                 end
-                fcore_isa::LDC:begin
+                fcore_types::ldc:begin
                     operand_a_if.dest <= load_data;
                     operand_a_if.user <= operand_a+channel_offset;
                     operand_a_if.valid <= 1;
                 end
-                fcore_isa::BGT:begin
+                fcore_types::bgt:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -201,7 +170,7 @@ module fCore_decoder #(
                     operation_if.data <= 'b100100;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::BLE:begin
+                fcore_types::ble:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -213,7 +182,7 @@ module fCore_decoder #(
                     operation_if.data <= 'b011100;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::BEQ:begin
+                fcore_types::beq:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -225,7 +194,7 @@ module fCore_decoder #(
                     operation_if.data <= 'b010100;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::BNE:begin
+                fcore_types::bne:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -237,7 +206,7 @@ module fCore_decoder #(
                     operation_if.data <= 'b101100;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::CSEL: begin
+                fcore_types::csel: begin
 
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
@@ -249,7 +218,7 @@ module fCore_decoder #(
                     operand_b_if.valid <= 1;
                     flag_op.address_a <= {channel_address, flag_sel};
                 end
-                fcore_isa::POPCNT:begin
+                fcore_types::popcnt:begin
                     common_io_sel_a <= common_io_a;
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= operand_b+channel_offset;
@@ -257,7 +226,7 @@ module fCore_decoder #(
                     operation_if.data <= 3;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::ABS:begin
+                fcore_types::abs:begin
                     common_io_sel_a <= common_io_a;
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= operand_b+channel_offset;
@@ -265,7 +234,7 @@ module fCore_decoder #(
                     operation_if.data <= 4;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::LAND:begin
+                fcore_types::land:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -277,7 +246,7 @@ module fCore_decoder #(
                     operation_if.data <= 0;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::LOR:begin
+                fcore_types::lor:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -290,7 +259,7 @@ module fCore_decoder #(
                     operation_if.data <= 1;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::LXOR:begin
+                fcore_types::lxor:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -303,7 +272,7 @@ module fCore_decoder #(
                     operation_if.data <= 6;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::BSET:begin
+                fcore_types::bset:begin
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= alu_dest+channel_offset;
                     operand_a_if.valid <= 1;
@@ -314,7 +283,7 @@ module fCore_decoder #(
                     operation_if.data <=  7;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::BSEL:begin
+                fcore_types::bsel:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -327,7 +296,7 @@ module fCore_decoder #(
                     operation_if.data <= 5;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::LNOT:begin
+                fcore_types::lnot:begin
                     common_io_sel_a <= common_io_a;
                     operand_a_if.dest <= operand_a+channel_offset;
                     operand_a_if.user <= operand_b+channel_offset;
@@ -335,7 +304,7 @@ module fCore_decoder #(
                     operation_if.data <= 2;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::SATP:begin
+                fcore_types::satp:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -348,7 +317,7 @@ module fCore_decoder #(
                     operation_if.user <= alu_dest+channel_offset;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::SATN:begin
+                fcore_types::satn:begin
                     common_io_sel_a <= common_io_a;
                     common_io_sel_b <= common_io_b;
                     operand_a_if.dest <= operand_a+channel_offset;
@@ -361,15 +330,15 @@ module fCore_decoder #(
                     operation_if.user <= alu_dest+channel_offset;
                     operation_if.valid <= 1;
                 end
-                fcore_isa::EFI:begin
+                fcore_types::efi:begin
                     operand_a_if.dest <= operand_b;
                     operand_a_if.user <= operand_a;
                     operand_b_if.dest <= alu_dest;
                 end
-                fcore_isa::STOP:begin
+                fcore_types::stop:begin
                     core_stop <= 1;
                 end         
-                fcore_isa::NOP: begin
+                fcore_types::nop: begin
                     common_io_sel_a <= 0;
                     common_io_sel_b <= 0;
                     operand_a_if.dest <= 0;
@@ -384,6 +353,25 @@ module fCore_decoder #(
                     operation_if.dest <= 0;
                     operation_if.valid <= 0;
                     operation_if.user <= 0;
+                end
+                default: begin
+                    common_io_sel_a <= 0;
+                    common_io_sel_b <= 0;
+                    operand_a_if.dest <= 0;
+                    operand_a_if.user <= 0;
+                    operand_a_if.valid <= 0;
+
+                    operand_b_if.dest <= 0;
+                    operand_b_if.user <= 0;
+                    operand_b_if.valid <= 0;
+
+                    operation_if.data <= 0;
+                    operation_if.dest <= 0;
+                    operation_if.valid <= 0;
+                    operation_if.user <= 0;
+                    fault <= 1;
+                    exec_opcode <= 0;
+                    if(HALT_ON_FAULT) core_stop<= 1;
                 end
             endcase
         end else begin

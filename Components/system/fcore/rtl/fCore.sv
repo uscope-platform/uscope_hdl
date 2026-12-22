@@ -25,7 +25,6 @@ module fCore #(
     parameter INSTRUCTION_STORE_SIZE = 4096,
     parameter INSTRUCTION_WIDTH = 32,
     parameter DATAPATH_WIDTH = 32,
-    parameter OPCODE_WIDTH = 5,
     parameter RECIPROCAL_PRESENT = 0,
     parameter BITMANIP_IMPLEMENTED = 0,
     parameter LOGIC_IMPLEMENTED = 1,
@@ -35,7 +34,8 @@ module fCore #(
     parameter RAW_AXI_ACCESS = 1,
     parameter ENABLE_DEBUG_INTERFACE = "FALSE",
     EXACT_ROUNDING = 1,
-    string FP_IMPLEMENTATION = "IP"
+    string FP_IMPLEMENTATION = "IP",
+    integer HALT_ON_FAULT = 0
 )(
     input wire clock,
     input wire axi_clock,
@@ -92,7 +92,7 @@ module fCore #(
 
     wire [2*INSTRUCTION_WIDTH-1:0] instruction_w;
     wire [INSTRUCTION_WIDTH-1:0] load_data;
-    wire [OPCODE_WIDTH-1:0] exec_opcode;
+    wire [fcore_types::OPCODE_WIDTH-1:0] exec_opcode;
 
     wire [DATAPATH_WIDTH-1:0] operand_data_a;
     wire [DATAPATH_WIDTH-1:0] operand_data_b;
@@ -115,6 +115,9 @@ module fCore #(
 
     axi_stream instruction_stream();
     axi_stream io_mapping();
+    wire cu_fault, decode_fault;
+
+    assign fault = decode_fault | cu_fault;
 
     fCore_ControlUnit #(
         .PC_WIDTH(ADDR_WIDTH),
@@ -137,7 +140,7 @@ module fCore #(
         .dma_enable(dma_enable),
         .reset_flags(reset_flags),
         .done(done),
-        .fault(fault),
+        .fault(cu_fault),
         .instruction_stream(instruction_stream),
         .debug_if(debug_bus)
     );
@@ -148,7 +151,7 @@ module fCore #(
         .INSTRUCTION_WIDTH(INSTRUCTION_WIDTH),
         .DATAPATH_WIDTH(DATAPATH_WIDTH),
         .PC_WIDTH(ADDR_WIDTH),
-        .OPCODE_WIDTH(OPCODE_WIDTH)
+        .HALT_ON_FAULT(HALT_ON_FAULT)
     ) decoder (
         .clock(clock),
         .reset(reset),
@@ -160,6 +163,7 @@ module fCore #(
         .exec_opcode(exec_opcode),
         .core_stop(core_stop),
         .flag_op(flag_op),
+        .fault(decode_fault),
         .common_io_sel_a(common_io_sel_a),
         .common_io_sel_b(common_io_sel_b),
         .operand_a_if(operand_a),
@@ -216,7 +220,6 @@ module fCore #(
 
 
     fCore_FP_ALU #(
-        .OPCODE_WIDTH(OPCODE_WIDTH),
         .RECIPROCAL_PRESENT(RECIPROCAL_PRESENT),
         .BITMANIP_IMPLEMENTED(BITMANIP_IMPLEMENTED),
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
