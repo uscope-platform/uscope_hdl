@@ -52,9 +52,10 @@ module fcore_adder_ip #(
     if(FP_IMPLEMENTATION == "RTL")begin
         fp_add adder (
             .clock(clock),
+            .enable(enable),
             .in_a(enabled_operand_a),
             .in_b(enabled_operand_b),
-            .operation(enabled_operation),
+            .operation(operation.data),
             .out(result)
         );
     end else begin
