@@ -20,112 +20,56 @@ module alu_results_combiner #(
 ) (
     input wire clock,
     input wire reset,
-    axi_stream.slave add_result,
-    axi_stream.slave mul_result,
-    axi_stream.slave rec_result,
-    axi_stream.slave fti_result,
-    axi_stream.slave itf_result,
-    axi_stream.slave sat_result,
-    axi_stream.slave logic_result,
-    axi_stream.slave comparison_result,
-    axi_stream.slave load_result,
-    axi_stream.slave bitmanip_result,
-    axi_stream.slave abs_result,
-    axi_stream.slave csel_result,
-    axi_stream.master result,
-    axi_stream.master flags_results,
-    axi_stream.slave logic_flag_result
+    input fcore_types::operation_result add_result,
+    input fcore_types::operation_result mul_result,
+    input fcore_types::operation_result rec_result,
+    input fcore_types::operation_result fti_result,
+    input fcore_types::operation_result itf_result,
+    input fcore_types::operation_result sat_result,
+    input fcore_types::operation_result logic_result,
+    input fcore_types::operation_result comparison_result,
+    input fcore_types::operation_result load_result,
+    input fcore_types::operation_result bitmanip_result,
+    input fcore_types::operation_result abs_result,
+    input fcore_types::operation_result csel_result,
+    input fcore_types::operation_result logic_flag_result,
+    output fcore_types::operation_result result,
+    output fcore_types::operation_result flags_results
 );
-    // the ALU is never held back: the units that stop their pipeline when ready is low need it high
-    assign add_result.ready = 1'b1;
-    assign mul_result.ready = 1'b1;
-    assign rec_result.ready = 1'b1;
-    assign fti_result.ready = 1'b1;
-    assign itf_result.ready = 1'b1;
-    assign sat_result.ready = 1'b1;
-    assign logic_result.ready = 1'b1;
-    assign logic_flag_result.ready = 1'b1;
-    assign comparison_result.ready = 1'b1;
-    assign load_result.ready = 1'b1;
-    assign bitmanip_result.ready = 1'b1;
-    assign abs_result.ready = 1'b1;
-    assign csel_result.ready = 1'b1;
-
 
     generate
         if(REGISTERED) begin
             always_ff@(posedge clock) begin
-                result.valid <= 0;
-                result.user <= 0;
-                result.data <= 0;
-                flags_results.valid <= 0;
-                flags_results.user <= 0;
-                flags_results.data <= 0;
+                result <= '0;
+                flags_results <= '0;
                 if(add_result.valid) begin
-                    result.valid <= add_result.valid;
-                    result.user <= 0;
-                    result.data <= add_result.data;
-                    result.dest <= add_result.user;
+                    result <= add_result;
                 end else if (mul_result.valid) begin
-                    result.valid <= mul_result.valid;
-                    result.user <= 0;
-                    result.data <= mul_result.data;
-                    result.dest <= mul_result.user;
+                    result <= mul_result;
                 end else if (rec_result.valid) begin
-                    result.valid <= rec_result.valid;
-                    result.user <= 0;
-                    result.data <= rec_result.data;
-                    result.dest <= rec_result.user;
+                    result <= rec_result;
                 end else if (fti_result.valid) begin
-                    result.valid <= fti_result.valid;
-                    result.user <= 0;
-                    result.data <= fti_result.data;
-                    result.dest <= fti_result.user;
+                    result <= fti_result;
                 end else if (itf_result.valid) begin
-                    result.valid <= itf_result.valid;
-                    result.user <= 0;
-                    result.data <= itf_result.data;
-                    result.dest <= itf_result.user;
+                    result <= itf_result;
                 end else if (sat_result.valid) begin
-                    result.valid <= sat_result.valid;
-                    result.user <= 0;
-                    result.data <= sat_result.data;
-                    result.dest <= sat_result.user;
+                    result <= sat_result;
                 end else if (logic_result.valid) begin
-                    result.valid <= logic_result.valid;
-                    result.user <= 0;
-                    result.data <= logic_result.data;
-                    result.dest <= logic_result.user;
-                end else if(logic_flag_result.valid) begin
-                    flags_results.valid <= logic_flag_result.valid;
-                    flags_results.user <= 0;
-                    flags_results.dest <= logic_flag_result.dest;
-                    flags_results.data <= logic_flag_result.data;
-                end else if (comparison_result.valid) begin
-                    flags_results.valid <= comparison_result.valid;
-                    flags_results.user <= 0;
-                    flags_results.dest <= comparison_result.dest;
-                    flags_results.data <= comparison_result.data;
+                    result <= logic_result;
                 end else if (load_result.valid) begin
-                    result.valid <= load_result.valid;
-                    result.user <= 0;
-                    result.data <= load_result.data;
-                    result.dest <= load_result.dest;
+                    result <= load_result;
                 end else if (bitmanip_result.valid) begin
-                    result.valid <= bitmanip_result.valid;
-                    result.user <= 0;
-                    result.data <= bitmanip_result.data;
-                    result.dest <= bitmanip_result.user;
+                    result <= bitmanip_result;
                 end else if (abs_result.valid) begin
-                    result.valid <= abs_result.valid;
-                    result.user <= 0;
-                    result.data <= abs_result.data;
-                    result.dest <= abs_result.user;
+                    result <= abs_result;
                 end else if (csel_result.valid) begin
-                    result.valid <= csel_result.valid;
-                    result.user <= 0;
-                    result.data <= csel_result.data;
-                    result.dest <= csel_result.user;
+                    result <= csel_result;
+                end
+
+                if(logic_flag_result.valid) begin
+                    flags_results <= logic_flag_result;
+                end else if (comparison_result.valid) begin
+                    flags_results <= comparison_result;
                 end
             end
 
@@ -136,40 +80,37 @@ module alu_results_combiner #(
                                   sat_result.valid | logic_result.valid | load_result.valid |
                                   bitmanip_result.valid | abs_result.valid | csel_result.valid;
 
-            assign result.user = 0;
+            assign result.value = ({32{add_result.valid}} & add_result.value) |
+                                  ({32{mul_result.valid}} & mul_result.value) |
+                                  ({32{rec_result.valid}} & rec_result.value) |
+                                  ({32{fti_result.valid}} & fti_result.value) |
+                                  ({32{itf_result.valid}} & itf_result.value) |
+                                  ({32{sat_result.valid}} & sat_result.value) |
+                                  ({32{logic_result.valid}} & logic_result.value) |
+                                  ({32{load_result.valid}} & load_result.value) |
+                                  ({32{bitmanip_result.valid}} & bitmanip_result.value) |
+                                  ({32{abs_result.valid}} & abs_result.value) |
+                                  ({32{csel_result.valid}} & csel_result.value);
+
+            assign result.destination = ({32{add_result.valid}} & add_result.destination) |
+                                        ({32{mul_result.valid}} & mul_result.destination) |
+                                        ({32{rec_result.valid}} & rec_result.destination) |
+                                        ({32{fti_result.valid}} & fti_result.destination) |
+                                        ({32{itf_result.valid}} & itf_result.destination) |
+                                        ({32{sat_result.valid}} & sat_result.destination) |
+                                        ({32{logic_result.valid}} & logic_result.destination) |
+                                        ({32{load_result.valid}} & load_result.destination) |
+                                        ({32{bitmanip_result.valid}} & bitmanip_result.destination) |
+                                        ({32{abs_result.valid}} & abs_result.destination) |
+                                        ({32{csel_result.valid}} & csel_result.destination);
 
             assign flags_results.valid = logic_flag_result.valid | comparison_result.valid;
-            assign flags_results.user = 0;
-            assign flags_results.dest = ({32{comparison_result.valid}} & comparison_result.dest) |
-                                        ({32{logic_flag_result.valid}} & logic_flag_result.dest);
 
-            assign flags_results.data = (comparison_result.data & comparison_result.valid) |
-                                        (logic_flag_result.data & logic_flag_result.valid);
+            assign flags_results.value = ({32{comparison_result.valid}} & comparison_result.value) |
+                                         ({32{logic_flag_result.valid}} & logic_flag_result.value);
 
-            assign result.data = ({32{add_result.valid}} & add_result.data) |
-                                 ({32{mul_result.valid}} & mul_result.data) |
-                                 ({32{rec_result.valid}} & rec_result.data) |
-                                 ({32{fti_result.valid}} & fti_result.data) |
-                                 ({32{itf_result.valid}} & itf_result.data) |
-                                 ({32{sat_result.valid}} & sat_result.data) |
-                                 ({32{logic_result.valid}} & logic_result.data) |
-                                 ({32{load_result.valid}} & load_result.data) |
-                                 ({32{bitmanip_result.valid}} & bitmanip_result.data) |
-                                 ({32{abs_result.valid}} & abs_result.data) |
-                                 ({32{csel_result.valid}} & csel_result.data);
-
-            // the register the result goes to is the user of the operation, the load has it in its dest
-            assign result.dest = ({32{add_result.valid}} & add_result.user) |
-                                 ({32{mul_result.valid}} & mul_result.user) |
-                                 ({32{rec_result.valid}} & rec_result.user) |
-                                 ({32{fti_result.valid}} & fti_result.user) |
-                                 ({32{itf_result.valid}} & itf_result.user) |
-                                 ({32{sat_result.valid}} & sat_result.user) |
-                                 ({32{logic_result.valid}} & logic_result.user) |
-                                 ({32{load_result.valid}} & load_result.dest) |
-                                 ({32{bitmanip_result.valid}} & bitmanip_result.user) |
-                                 ({32{abs_result.valid}} & abs_result.user) |
-                                 ({32{csel_result.valid}} & csel_result.user);
+            assign flags_results.destination = ({32{comparison_result.valid}} & comparison_result.destination) |
+                                               ({32{logic_flag_result.valid}} & logic_flag_result.destination);
         end
     endgenerate
 
@@ -205,18 +146,17 @@ module alu_results_combiner #(
         $display("---------------------------------------------------------------------------------------------------------");
         $display( "ALU result collision: multiple valid signals asserted: %b", valid_vec);
 
-            if (add_result.valid)        $display("  --> add_result        user=0x%0h", add_result.user);
-            if (mul_result.valid)        $display("  --> mul_result        user=0x%0h", mul_result.user);
-            if (rec_result.valid)        $display("  --> rec_result        user=0x%0h", rec_result.user);
-            if (fti_result.valid)        $display("  --> fti_result        user=0x%0h", fti_result.user);
-            if (itf_result.valid)        $display("  --> itf_result        user=0x%0h", itf_result.user);
-            if (sat_result.valid)        $display("  --> sat_result        user=0x%0h", sat_result.user);
-            if (logic_result.valid)      $display("  --> logic_result      user=0x%0h", logic_result.user);
-            if (comparison_result.valid) $display("  --> comparison_result user=0x%0h", comparison_result.user);
-            if (load_result.valid)       $display("  --> load_result       user=0x%0h", load_result.user);
-            if (bitmanip_result.valid)   $display("  --> bitmanip_result   user=0x%0h", bitmanip_result.user);
-            if (abs_result.valid)        $display("  --> abs_result        user=0x%0h", abs_result.user);
-            if (csel_result.valid)       $display("  --> csel_result       user=0x%0h", csel_result.user);
+            if (add_result.valid)        $display("  --> add_result        destination=0x%0h", add_result.destination);
+            if (mul_result.valid)        $display("  --> mul_result        destination=0x%0h", mul_result.destination);
+            if (rec_result.valid)        $display("  --> rec_result        destination=0x%0h", rec_result.destination);
+            if (fti_result.valid)        $display("  --> fti_result        destination=0x%0h", fti_result.destination);
+            if (itf_result.valid)        $display("  --> itf_result        destination=0x%0h", itf_result.destination);
+            if (sat_result.valid)        $display("  --> sat_result        destination=0x%0h", sat_result.destination);
+            if (logic_result.valid)      $display("  --> logic_result      destination=0x%0h", logic_result.destination);
+            if (load_result.valid)       $display("  --> load_result       destination=0x%0h", load_result.destination);
+            if (bitmanip_result.valid)   $display("  --> bitmanip_result   destination=0x%0h", bitmanip_result.destination);
+            if (abs_result.valid)        $display("  --> abs_result        destination=0x%0h", abs_result.destination);
+            if (csel_result.valid)       $display("  --> csel_result       destination=0x%0h", csel_result.destination);
         $display("---------------------------------------------------------------------------------------------------------");
     end
 

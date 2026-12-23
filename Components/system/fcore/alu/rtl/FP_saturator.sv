@@ -22,26 +22,23 @@ module FP_saturator #(
     input wire clock,
     input wire reset,
     input wire enable,
-    input wire [DATA_WIDTH-1:0] operand_a,
-    input wire [DATA_WIDTH-1:0] operand_b,
-    axi_stream.slave operation,
-    axi_stream.master result
+    input fcore_types::register_operation operation,
+    output fcore_types::operation_result result
 );
 
 
     reg [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] destination;
-    reg compare_result, saturation_mode, saturation_in_progress, negative_compare;
-
+    reg compare_result, saturation_in_progress, negative_compare;
+    reg [fcore_types::OPCODE_WIDTH-1:0] s0_opcode;
     reg [DATA_WIDTH-1:0] op_a_pipeline;
     reg [DATA_WIDTH-1:0] op_b_pipeline; 
     always_ff@(posedge clock)begin
         if(~reset)begin
             destination <= 0;
-            result.dest <= 0;
             result.valid <= 0;
-            result.data <= 0;
-            result.user <= 0;
-            saturation_mode <= 0;
+            result.value <= 0;
+            result.destination <= 0;
+            s0_opcode <= 0;
             compare_result <= 0;
             op_a_pipeline <= 0;
             op_b_pipeline <= 0;
@@ -49,47 +46,47 @@ module FP_saturator #(
         end else begin
             result.valid <= 0;
             saturation_in_progress <= 0;
-            if(operation.valid & enable & operation.dest == SELCTION_DEST) begin
-                destination <= operation.user;
+            if(operation.valid & enable) begin
+                destination <= operation.destination;
                 saturation_in_progress <= 1;
-                saturation_mode <= operation.data;
-                op_a_pipeline <= operand_a;
-                op_b_pipeline <= operand_b;
-                compare_result <= $signed(operand_a) > $signed(operand_b);
-                negative_compare <= operand_a[DATA_WIDTH-1] & operand_b[DATA_WIDTH-1];
+                s0_opcode <= operation.opcode;
+                op_a_pipeline <= operation.operand_a;
+                op_b_pipeline <= operation.operand_b;
+                compare_result <= $signed(operation.operand_a) > $signed(operation.operand_b);
+                negative_compare <= operation.operand_a[DATA_WIDTH-1] & operation.operand_b[DATA_WIDTH-1];
             end
             if(saturation_in_progress)begin
-                if(saturation_mode)begin
+                if(s0_opcode == fcore_types::satp)begin
                     if(negative_compare)begin
                         if(compare_result)begin
-                            result.data <= op_a_pipeline; 
+                            result.value <= op_a_pipeline; 
                         end else begin
-                            result.data <= op_b_pipeline; 
+                            result.value <= op_b_pipeline; 
                         end                    
                     end else begin
                         if(compare_result)begin
-                            result.data <= op_b_pipeline; 
+                            result.value <= op_b_pipeline; 
                         end else begin
-                            result.data <= op_a_pipeline; 
+                            result.value <= op_a_pipeline; 
                         end  
                     end
-                    result.user <= destination;
+                    result.destination <= destination;
                     result.valid <= 1;
                 end else begin
                     if(negative_compare)begin
                         if(compare_result)begin
-                            result.data <= op_b_pipeline;
+                            result.value <= op_b_pipeline;
                         end else begin
-                            result.data <= op_a_pipeline;
+                            result.value <= op_a_pipeline;
                         end    
                     end else begin
                         if(compare_result)begin
-                            result.data <= op_a_pipeline;
+                            result.value <= op_a_pipeline;
                         end else begin
-                            result.data <= op_b_pipeline;
+                            result.value <= op_b_pipeline;
                         end
                     end
-                    result.user <= destination;
+                    result.destination <= destination;
                     result.valid <= 1;
                 end
             end else begin

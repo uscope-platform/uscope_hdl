@@ -21,46 +21,46 @@ module fCore_logic_unit (
     input wire reset,
     input wire enable,
     input fcore_types::flag_operation flag_operation,
-    axi_stream.slave operand_a,
-    axi_stream.slave operand_b,
-    axi_stream.slave operation,
-    axi_stream.master result,
-    axi_stream.master flag_result
+    input fcore_types::register_operation operation,
+    output fcore_types::operation_result result,
+    output fcore_types::operation_result flag_result
 );
 
     always_ff@(posedge clock) begin
         result.valid <= 0;
-        result.user <= 0;
-        result.data <= 0;
-        if(operand_a.valid && enable)begin
-            case(operation.data)
-                0:begin
-                    result.data <= operand_a.data & operand_b.data;
-                    result.user <= operand_a.user;
+        result.destination <= 0;
+        result.value <= 0;
+        if(operation.valid && enable)begin
+            case(operation.opcode)
+                fcore_types::land: begin
+                    result.value <= operation.operand_a & operation.operand_b;
+                    result.destination <= operation.destination;
                     result.valid <= 1;                 
                 end
-                1:begin
+                fcore_types::lor:begin
                     result.valid <= 1;
-                    result.user <= operand_a.user;
-                    result.data <= operand_a.data | operand_b.data;
+                    result.destination <= operation.destination;
+                    result.value <= operation.operand_a | operation.operand_b;
                 end
-                2:begin
+                fcore_types::lnot:begin
                     result.valid <= 1;
-                    result.user <= operand_a.user;
-                    result.data <= ~operand_a.data;                     
+                    result.destination <= operation.destination;
+                    result.value <= ~operation.operand_a;                     
                 end
-                6:begin
+                fcore_types::lxor:begin
                     result.valid <= 1;
-                    result.user <= operand_a.user;
-                    result.data <= operand_a.data ^ operand_b.data;
+                    result.destination <= operation.destination;
+                    result.value <= operation.operand_a ^ operation.operand_b;
                 end
             endcase
         end
 
         flag_result.valid <= enable & flag_operation.valid;
+        flag_result.destination <= 0;
+        flag_result.value <= 0;
         if (enable & flag_operation.valid) begin
-            flag_result.dest <= flag_operation.destination_register;
-            flag_result.data <= flag_operation.truth_table[{flag_operation.operand_a, flag_operation.operand_b}];
+            flag_result.destination <= flag_operation.destination_register;
+            flag_result.value <= flag_operation.truth_table[{flag_operation.operand_a, flag_operation.operand_b}];
         end
     end
 
