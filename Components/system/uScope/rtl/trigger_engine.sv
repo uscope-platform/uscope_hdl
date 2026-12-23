@@ -112,6 +112,7 @@ module trigger_engine #(
     ) itof (
         .clock(clock),
         .reset(reset),
+        .enable(1'b1),
         .in(itf_in),
         .out(itf_out)
     );
