@@ -21,7 +21,7 @@
 // channels is, are control_*, and the DMA write stream, which the common io is written through, is common_*. The other
 // DMA streams and the EFI streams are not used yet and are tied off. Every unit the fuzzer of the toolchain makes
 // instructions for is in the core. The results the core writes to its register file are writeback_*, and the opcode the
-// decoder hands the ALU is exec_opcode, for the testbench to follow
+// decoder registers for the ALU is exec_opcode, for the testbench to follow
 module fcore_fuzz_shim (
     input wire clock,
     input wire reset,
@@ -214,8 +214,9 @@ module fcore_fuzz_shim (
     );
 
     assign writeback_valid = core.result.valid;
-    assign writeback_dest = core.result.dest;
-    assign writeback_data = core.result.data;
-    assign exec_opcode = core.exec_opcode;
+    assign writeback_dest = core.result.destination;
+    assign writeback_data = core.result.value;
+    // the opcode the decoder registers for the ALU, it is 0 when there is nothing to issue
+    assign exec_opcode = core.reg_op.opcode;
 
 endmodule
