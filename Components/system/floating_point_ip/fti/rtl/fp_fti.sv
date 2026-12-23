@@ -20,7 +20,7 @@ module fp_fti #(
 ) (
     input wire clock,
     input wire enable,
-    input wire [31:0] in_a,
+    input wire [31:0] in,
     // goes through the pipeline with the operand, and comes out with the result
     input wire [31:0] destination,
     output fcore_types::operation_result result
@@ -45,11 +45,11 @@ always_ff @(posedge clock)begin
     stage_1_valid <= enable;
     s1_dest <= destination;
     if(enable)begin
-        mantissa <= {1, in_a[22:0]};
-        exponent <=  $signed({1'b0, in_a[30:23]})-9'sd127;
-        subnormal <= in_a[30:23] == 0;
+        mantissa <= {1, in[22:0]};
+        exponent <=  $signed({1'b0, in[30:23]})-9'sd127;
+        subnormal <= in[30:23] == 0;
         // a NaN gives the smallest integer, like a value out of the range on the negative side
-        sign <= in_a[31] | (in_a[30:23] == 8'hFF && in_a[22:0] != 0);
+        sign <= in[31] | (in[30:23] == 8'hFF && in[22:0] != 0);
     end
 end
 

@@ -43,7 +43,7 @@ module fp_fti_shim (
     fp_fti dut (
         .clock(clock),
         .enable(in_valid),
-        .in_a(in_data),
+        .in(in_data),
         .destination(in_user),
         .result(result)
     );

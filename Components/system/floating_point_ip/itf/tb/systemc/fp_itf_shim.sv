@@ -50,7 +50,7 @@ module fp_itf_shim #(
         .clock(clock),
         .reset(reset),
         .enable(in_valid),
-        .in_a(in_data[INPUT_WIDTH-1:0]),
+        .in(in_data[INPUT_WIDTH-1:0]),
         .destination(in_user),
         .result(result)
     );

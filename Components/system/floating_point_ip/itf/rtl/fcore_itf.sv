@@ -23,7 +23,7 @@ module fcore_itf #(
     input wire clock,
     input wire reset,
     input wire enable,
-    input wire [INPUT_WIDTH-1:0] in_a,
+    input wire [INPUT_WIDTH-1:0] in,
     // goes through the pipeline with the operand, and comes out with the result
     input wire [31:0] destination,
     output fcore_types::operation_result result
@@ -56,12 +56,12 @@ module fcore_itf #(
             stage_1.valid <= 0;
         end else begin
             stage_1.valid <= enable;
-            stage_1.user  <= in_a[INPUT_WIDTH-1];
+            stage_1.user  <= in[INPUT_WIDTH-1];
 
-            if(in_a[INPUT_WIDTH-1])begin
-                stage_1.data <= (~in_a + 1'b1);
+            if(in[INPUT_WIDTH-1])begin
+                stage_1.data <= (~in + 1'b1);
             end else begin
-                stage_1.data <= in_a;
+                stage_1.data <= in;
             end
         end
     end

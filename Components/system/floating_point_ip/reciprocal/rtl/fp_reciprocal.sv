@@ -25,7 +25,7 @@ module fp_reciprocal #(
 )(
     input wire clock,
     input wire enable,
-    input wire [31:0] in_a,
+    input wire [31:0] in,
     input wire [31:0] destination,
     output fcore_types::operation_result result
 );
@@ -55,7 +55,7 @@ module fp_reciprocal #(
 
     // A denormal input is normalized: the mantissa is shifted left until its leading one is the hidden bit, the exponent
     // goes down by the same amount (it is 0 or negative, it is the one of a denormal with the bias of a normal number)
-    wire input_is_denormal = in_a[30:23] == 8'b0;
+    wire input_is_denormal = in[30:23] == 8'b0;
 
     // flushed denormals need no normalization, and its logic is not built
     wire normalize = input_is_denormal && !FLUSH_DENORMALS;
@@ -64,23 +64,23 @@ module fp_reciprocal #(
     always_comb begin
         leading_zeros = 0;
         for(integer i = 0; i < 23; i = i + 1)begin
-            if(in_a[i]) leading_zeros = 5'(22 - i);
+            if(in[i]) leading_zeros = 5'(22 - i);
         end
     end
 
-    wire [23:0] input_mantissa = normalize ? {1'b0, in_a[22:0]} << (leading_zeros + 1) : {1'b1, in_a[22:0]};
-    wire signed [9:0] input_exponent = normalize ? -10'(leading_zeros) : 10'(in_a[30:23]);
+    wire [23:0] input_mantissa = normalize ? {1'b0, in[22:0]} << (leading_zeros + 1) : {1'b1, in[22:0]};
+    wire signed [9:0] input_exponent = normalize ? -10'(leading_zeros) : 10'(in[30:23]);
 
     fp_input_type input_type;
     always_comb begin
-        if(in_a[30:23] == 8'hFF)begin
-            if(in_a[22:0] != 0) begin
+        if(in[30:23] == 8'hFF)begin
+            if(in[22:0] != 0) begin
                 input_type = nan;
             end else begin
-                input_type = in_a[31] ? n_infinity : p_infinity;
+                input_type = in[31] ? n_infinity : p_infinity;
             end
-        end else if(in_a[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
-            input_type = in_a[31] ? n_zero : p_zero;
+        end else if(in[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
+            input_type = in[31] ? n_zero : p_zero;
         end else begin
             input_type = (input_mantissa[22:0] == 0) ? power_of_two : regular;
         end
@@ -93,7 +93,7 @@ module fp_reciprocal #(
         if(enable)begin
             s0.data <= input_mantissa;
             // the exponent of the result of a mantissa below 1.0, the one of a mantissa of 1.0 is one higher
-            s0.user <= {destination, in_a[31], 10'sd253 - input_exponent, 3'(input_type)};
+            s0.user <= {destination, in[31], 10'sd253 - input_exponent, 3'(input_type)};
             s0.dest <= 0;
             s0.tlast <= 0;
         end
