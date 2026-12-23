@@ -99,54 +99,56 @@ module fCore_registerFile #(
     always_comb begin
         if(efi_enable[0] & EFI_IMPLEMENTED==1)begin
             if(efi_enable[1])begin
-                ram_write_if.data <= efi_write.data;
-                ram_write_if.dest <= efi_write.dest;
-                ram_write_if.valid <= efi_write.valid;
-                efi_read_data <= 0;
-                ram_a_read_addr <= 0;
-                ram_b_read_addr <= 0;
+                ram_write_if.data = efi_write.data;
+                ram_write_if.dest = efi_write.dest;
+                ram_write_if.valid = efi_write.valid;
+                efi_read_data = 0;
+                ram_a_read_addr = 0;
+                ram_b_read_addr = 0;
             end else begin
-                ram_write_if.data <= 0;
-                ram_write_if.dest <= 0;
-                ram_write_if.valid <= 0;
-                ram_a_read_addr <= efi_read_addr;
-                ram_b_read_addr <= efi_read_addr;
-                efi_read_data <= ram_a_read_data;
+                ram_write_if.data = 0;
+                ram_write_if.dest = 0;
+                ram_write_if.valid = 0;
+                ram_a_read_addr = efi_read_addr;
+                ram_b_read_addr = efi_read_addr;
+                efi_read_data = ram_a_read_data;
             end
-            dma_read_data <= 0;
+            dma_read_data = 0;
         end else if(dma_enable) begin
-            efi_read_data <= 0;
+            efi_read_data = 0;
             if(debug_if.write_mem)begin
-                ram_write_if.data <= debug_if.write_val;
-                ram_write_if.dest <= debug_if.mem_addr;
-                ram_write_if.valid <= 1;
+                ram_write_if.data = debug_if.write_val;
+                ram_write_if.dest = debug_if.mem_addr;
+                ram_write_if.valid = 1;
             end else begin
-                ram_write_if.data <= dma_write.data;
-                ram_write_if.dest <= dma_write.dest;
-                ram_write_if.valid <= dma_write.valid;
+                ram_write_if.data = dma_write.data;
+                ram_write_if.dest = dma_write.dest;
+                ram_write_if.valid = dma_write.valid;
             end
 
-            ram_a_read_addr <= dma_read_addr;
-            ram_b_read_addr <= debug_if.mem_addr;
+            ram_a_read_addr = dma_read_addr;
+            ram_b_read_addr = debug_if.mem_addr;
 
-            debug_if.read_val <= ram_b_read_data;
-            dma_read_data <= ram_a_read_data;
+            dma_read_data = ram_a_read_data;
             
         end else begin
             if(write_if.destination % fcore_types::REGISTER_FILE_DEPTH != 0)begin
-                ram_write_if.data <= write_if.value;
+                ram_write_if.data = write_if.value;
             end else begin
-                ram_write_if.data <= 0;
+                ram_write_if.data = 0;
             end
-            efi_read_data <= 0;
-            ram_write_if.dest <= write_if.destination;
-            ram_write_if.valid <= write_if.valid;
-            ram_a_read_addr <= read_in.address_a;
-            ram_b_read_addr <= read_in.address_b;
-            dma_read_data <= 0;
+            efi_read_data = 0;
+            ram_write_if.dest = write_if.destination;
+            ram_write_if.valid = write_if.valid;
+            ram_a_read_addr = read_in.address_a;
+            ram_b_read_addr = read_in.address_b;
+            dma_read_data = 0;
         end
     end
-    
+
+    // always follows the memory: a read in the middle of an if is a latch, the debug bus reads it only while it owns the memory
+    assign debug_if.read_val = ram_b_read_data;
+
     always_ff @(posedge clock)begin
         debug_if.read_valid <=debug_if.read_mem;
     end
