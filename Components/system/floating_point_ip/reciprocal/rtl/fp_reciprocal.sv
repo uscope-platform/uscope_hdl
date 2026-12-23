@@ -24,13 +24,11 @@ module fp_reciprocal #(
     parameter EXACT_ROUNDING = 1
 )(
     input wire clock,
-    input wire reset,
     input wire enable,
-    axi_stream.slave in,
-    axi_stream.master out
+    input wire [31:0] in_a,
+    input wire [31:0] destination,
+    output fcore_types::operation_result result
 );
-
-    assign in.ready = out.ready;
 
 
     typedef enum logic [2:0] {
@@ -57,7 +55,7 @@ module fp_reciprocal #(
 
     // A denormal input is normalized: the mantissa is shifted left until its leading one is the hidden bit, the exponent
     // goes down by the same amount (it is 0 or negative, it is the one of a denormal with the bias of a normal number)
-    wire input_is_denormal = in.data[30:23] == 8'b0;
+    wire input_is_denormal = in_a[30:23] == 8'b0;
 
     // flushed denormals need no normalization, and its logic is not built
     wire normalize = input_is_denormal && !FLUSH_DENORMALS;
@@ -66,23 +64,23 @@ module fp_reciprocal #(
     always_comb begin
         leading_zeros = 0;
         for(integer i = 0; i < 23; i = i + 1)begin
-            if(in.data[i]) leading_zeros = 5'(22 - i);
+            if(in_a[i]) leading_zeros = 5'(22 - i);
         end
     end
 
-    wire [23:0] input_mantissa = normalize ? {1'b0, in.data[22:0]} << (leading_zeros + 1) : {1'b1, in.data[22:0]};
-    wire signed [9:0] input_exponent = normalize ? -10'(leading_zeros) : 10'(in.data[30:23]);
+    wire [23:0] input_mantissa = normalize ? {1'b0, in_a[22:0]} << (leading_zeros + 1) : {1'b1, in_a[22:0]};
+    wire signed [9:0] input_exponent = normalize ? -10'(leading_zeros) : 10'(in_a[30:23]);
 
     fp_input_type input_type;
     always_comb begin
-        if(in.data[30:23] == 8'hFF)begin
-            if(in.data[22:0] != 0) begin
+        if(in_a[30:23] == 8'hFF)begin
+            if(in_a[22:0] != 0) begin
                 input_type = nan;
             end else begin
-                input_type = in.data[31] ? n_infinity : p_infinity;
+                input_type = in_a[31] ? n_infinity : p_infinity;
             end
-        end else if(in.data[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
-            input_type = in.data[31] ? n_zero : p_zero;
+        end else if(in_a[30:0] == 0 || (FLUSH_DENORMALS && input_is_denormal))begin
+            input_type = in_a[31] ? n_zero : p_zero;
         end else begin
             input_type = (input_mantissa[22:0] == 0) ? power_of_two : regular;
         end
@@ -91,15 +89,13 @@ module fp_reciprocal #(
     initial s0.valid = 0;
 
     always_ff @(posedge clock) begin
-        if(out.ready) begin
-            s0.valid <= in.valid & enable;
-            if(in.valid & enable)begin
-                s0.data <= input_mantissa;
-                // the exponent of the result of a mantissa below 1.0, the one of a mantissa of 1.0 is one higher
-                s0.user <= {in.user, in.data[31], 10'sd253 - input_exponent, 3'(input_type)};
-                s0.dest <= in.dest;
-                s0.tlast <= in.tlast;
-            end
+        s0.valid <= enable;
+        if(enable)begin
+            s0.data <= input_mantissa;
+            // the exponent of the result of a mantissa below 1.0, the one of a mantissa of 1.0 is one higher
+            s0.user <= {destination, in_a[31], 10'sd253 - input_exponent, 3'(input_type)};
+            s0.dest <= 0;
+            s0.tlast <= 0;
         end
     end
 
@@ -256,11 +252,8 @@ module fp_reciprocal #(
         end
     end
 
-    assign s5.ready = out.ready;
-    assign out.valid = s5.valid;
-    assign out.dest = s5.dest;
-    assign out.user = s5.user[USER_WIDTH-1:META_WIDTH];
-    assign out.tlast = s5.tlast;
+    // nothing holds back the pipeline
+    assign s5.ready = 1'b1;
 
     wire result_sign = s5.user[13];
     wire signed [9:0] result_exponent = s5.user[12:3];
@@ -270,28 +263,31 @@ module fp_reciprocal #(
     // it never rounds up to 2.0, nor a denormal to the smallest normal number
     wire [23:0] rounded_mantissa = 24'((26'(s5.data[24:0]) + 26'(s5.data[25])) >> 1);
 
+    reg [31:0] result_value;
     always_comb begin
         if(result_in_type == nan)begin
-            out.data = {result_sign, 8'hFF, 23'h1};
+            result_value = {result_sign, 8'hFF, 23'h1};
         end else if(result_in_type == p_infinity)begin
-            out.data = {1'b0, 31'h0};
+            result_value = {1'b0, 31'h0};
         end else if(result_in_type == n_infinity)begin
-            out.data = {1'b1, 31'h0};
+            result_value = {1'b1, 31'h0};
         end else if(result_in_type == p_zero)begin
-            out.data = {1'b0,8'hFF, 23'h0};
+            result_value = {1'b0,8'hFF, 23'h0};
         end else if(result_in_type == n_zero)begin
-            out.data = {1'b1,8'hFF, 23'h0};
+            result_value = {1'b1,8'hFF, 23'h0};
         end else begin
             if(result_exponent >= 255)begin
                 // only reached by a denormal input
-                out.data = {result_sign, 8'hFF, 23'h0};
+                result_value = {result_sign, 8'hFF, 23'h0};
             end else if(result_exponent > 0)begin
-                out.data = {result_sign, result_exponent[7:0], rounded_mantissa[22:0]};
+                result_value = {result_sign, result_exponent[7:0], rounded_mantissa[22:0]};
             end else begin
-                out.data = {result_sign, FLUSH_DENORMALS ? 31'b0 : 31'(rounded_mantissa)};
+                result_value = {result_sign, FLUSH_DENORMALS ? 31'b0 : 31'(rounded_mantissa)};
             end
         end
     end
 
+
+    assign result = '{destination: s5.user[USER_WIDTH-1:META_WIDTH], value: result_value, valid: s5.valid};
 
 endmodule

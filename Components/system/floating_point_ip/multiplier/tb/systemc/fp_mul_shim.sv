@@ -40,39 +40,29 @@ module fp_mul_shim #(
     output wire out_tlast
 );
 
-    axi_stream #(.DATA_WIDTH(32)) in_a();
-    axi_stream #(.DATA_WIDTH(32)) in_b();
-    axi_stream #(.DATA_WIDTH(32)) out();
+    fcore_types::operation_result result;
 
-    assign in_a.valid = in_a_valid;
-    assign in_a.data = in_a_data;
-    assign in_a.dest = in_a_dest;
-    assign in_a.user = in_a_user;
-    assign in_a.tlast = in_a_tlast;
-    assign in_a_ready = in_a.ready;
-
-    assign in_b.valid = in_b_valid;
-    assign in_b.data = in_b_data;
-    assign in_b.dest = in_b_dest;
-    assign in_b.user = in_b_user;
-    assign in_b.tlast = in_b_tlast;
-    assign in_b_ready = in_b.ready;
-
-    assign out_valid = out.valid;
-    assign out_data = out.data;
-    assign out_dest = out.dest;
-    assign out_user = out.user;
-    assign out_tlast = out.tlast;
-    assign out.ready = out_ready;
+    // fp_mul has no handshake: it takes an operation when enable is high and never holds back its inputs. The two
+    // streams the testbench drives are valid together, and the user of the first one is the destination that comes out
+    // with the result. out_ready is not used
+    assign in_a_ready = 1'b1;
+    assign in_b_ready = 1'b1;
 
     fp_mul #(
         .FLUSH_DENORMALS(FLUSH_DENORMALS)
     ) dut (
         .clock(clock),
-        .enable(1),
-        .in_a(in_a),
-        .in_b(in_b),
-        .out(out)
+        .enable(in_a_valid & in_b_valid),
+        .in_a(in_a_data),
+        .in_b(in_b_data),
+        .destination(in_a_user),
+        .result(result)
     );
+
+    assign out_valid = result.valid;
+    assign out_data = result.value;
+    assign out_dest = result.destination;
+    assign out_user = 32'b0;
+    assign out_tlast = 1'b0;
 
 endmodule

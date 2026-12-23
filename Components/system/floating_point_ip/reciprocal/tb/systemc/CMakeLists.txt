@@ -18,7 +18,8 @@
 sctb_add_test(fp_reciprocal
     SOURCES test.cpp
     TOP fp_reciprocal_shim
-    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
+    RTL ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ISA.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/reciprocal_rom.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/newton_raphson_iteration.sv)
 
@@ -26,6 +27,7 @@ sctb_add_test(fp_reciprocal
 sctb_add_test(fp_reciprocal_exhaustive
     SOURCES exhaustive.cpp
     TOP fp_reciprocal_shim
-    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
+    RTL ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ISA.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/fp_reciprocal.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/reciprocal_rom.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/reciprocal/rtl/newton_raphson_iteration.sv)

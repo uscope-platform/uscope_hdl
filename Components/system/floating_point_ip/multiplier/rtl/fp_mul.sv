@@ -16,29 +16,20 @@
 `timescale 10 ns / 1 ns
 
 module fp_mul #(
-    string FORWARD_USER = "A",
-    string FORWARD_DEST = "A",
-    string FORWARD_TLAST = "A",
     // denormal inputs are treated as zero and results below the smallest normal number are flushed to a zero with their
     // sign, instead of being handled: the normalization is a shift of at most one bit
     parameter integer FLUSH_DENORMALS = 1
 )  (
     input wire clock,
     input wire enable,
-    axi_stream.slave in_a,
-    axi_stream.slave in_b,
-    axi_stream.master out
+    input wire [31:0] in_a,
+    input wire [31:0] in_b,
+    input wire [31:0] destination,
+    output fcore_types::operation_result result
 );
-    localparam dest_width = FORWARD_DEST == "A" ?  in_a.DEST_WIDTH : in_b.DEST_WIDTH;
-    localparam user_width = FORWARD_USER == "A" ?  in_a.USER_WIDTH : in_b.USER_WIDTH;
-
-    // out.ready enables the whole pipeline, when it is low every register holds its value
-    // the two inputs are expected to be valid together
-    assign in_a.ready = out.ready;
-    assign in_b.ready = out.ready;
 
     wire inputs_valid;
-    assign inputs_valid = in_a.valid & in_b.valid & enable;
+    assign inputs_valid = enable;
 
     /////////////////////////////////////////
     //   stage 0: extract fp components    //
@@ -57,38 +48,23 @@ module fp_mul #(
 
     reg stage_0_valid = 0;
 
-    reg [user_width-1:0] s0_user;
-    reg [dest_width-1:0] s0_dest;
-    reg s0_tlast;
+    reg [31:0] s0_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         stage_0_valid <= inputs_valid;
         if(inputs_valid)begin
                 
-            if(FORWARD_USER == "A")
-                s0_user <= in_a.user;
-            else if(FORWARD_USER == "B")
-                s0_user <= in_b.user;
+            s0_dest <= destination;
 
-            if(FORWARD_DEST == "A")
-                s0_dest <= in_a.dest;
-            else if(FORWARD_DEST == "B")
-                s0_dest <= in_b.dest;
+            s0_a_sign <= in_a[31];
+            s0_a_exponent_max <= in_a[30:23] == 8'hFF;
+            s0_a_exponent <= (in_a[30:23] == 0) ? 8'd1 : in_a[30:23];
+            s0_a_mantissa <= {in_a[30:23] != 0, in_a[22:0]};
 
-            if(FORWARD_TLAST == "A")
-                s0_tlast <= in_a.tlast;
-            else if(FORWARD_TLAST == "B")
-                s0_tlast <= in_b.tlast;
-
-            s0_a_sign <= in_a.data[31];
-            s0_a_exponent_max <= in_a.data[30:23] == 8'hFF;
-            s0_a_exponent <= (in_a.data[30:23] == 0) ? 8'd1 : in_a.data[30:23];
-            s0_a_mantissa <= {in_a.data[30:23] != 0, in_a.data[22:0]};
-
-            s0_b_sign <=  in_b.data[31];
-            s0_b_exponent_max <= in_b.data[30:23] == 8'hFF;
-            s0_b_exponent <= (in_b.data[30:23] == 0) ? 8'd1 : in_b.data[30:23];
-            s0_b_mantissa <= {in_b.data[30:23] != 0, in_b.data[22:0]};
+            s0_b_sign <=  in_b[31];
+            s0_b_exponent_max <= in_b[30:23] == 8'hFF;
+            s0_b_exponent <= (in_b[30:23] == 0) ? 8'd1 : in_b[30:23];
+            s0_b_mantissa <= {in_b[30:23] != 0, in_b[22:0]};
         end
     end
 
@@ -135,11 +111,9 @@ module fp_mul #(
     reg signed [9:0] exponent_sum = 0;
     reg s1_sign = 0;
 
-    reg [user_width-1:0] s1_user;
-    reg [dest_width-1:0] s1_dest;
-    reg s1_tlast;
+    reg [31:0] s1_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
 
         s1_a_mantissa <= s0_a_mantissa;
         s1_b_mantissa <= s0_b_mantissa;
@@ -151,9 +125,7 @@ module fp_mul #(
         exponent_sum <= 10'(s0_a_exponent + s0_b_exponent) - 127;
         s1_sign <= product_sign;
 
-        s1_user <= s0_user;
         s1_dest <= s0_dest;
-        s1_tlast <= s0_tlast;
     end
 
 
@@ -180,11 +152,9 @@ module fp_mul #(
     reg s2_sign = 0;
     reg signed [9:0] s2_exponent = 0;
 
-    reg [user_width-1:0] s2_user;
-    reg [dest_width-1:0] s2_dest;
-    reg s2_tlast;
+    reg [31:0] s2_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         stage_2_valid <= stage_1_valid;
         s2_special <= s1_special;
         s2_special_result <= s1_special_result;
@@ -193,9 +163,7 @@ module fp_mul #(
         s2_mantissa_result <= s1_a_mantissa * s1_b_mantissa;
         s2_trailing_zeros <= 6'(trailing_zeros(s1_a_mantissa)) + 6'(trailing_zeros(s1_b_mantissa));
 
-        s2_user <= s1_user;
         s2_dest <= s1_dest;
-        s2_tlast <= s1_tlast;
     end
 
 
@@ -264,11 +232,9 @@ module fp_mul #(
     reg [46:0] s3_mantissa = 0;
     reg s3_sticky = 0;
 
-    reg [user_width-1:0] s3_user;
-    reg [dest_width-1:0] s3_dest;
-    reg s3_tlast;
+    reg [31:0] s3_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         s3_sign <= s2_sign;
         stage_3_valid <= stage_2_valid;
         s3_special <= s2_special;
@@ -277,9 +243,7 @@ module fp_mul #(
         s3_mantissa <= shifted_mantissa;
         s3_sticky <= shifted_sticky;
 
-        s3_user <= s2_user;
         s3_dest <= s2_dest;
-        s3_tlast <= s2_tlast;
 
     end
 
@@ -318,23 +282,21 @@ module fp_mul #(
     wire underflow = carry ? underflow_c1 : underflow_c0;
     wire [7:0] exponent_field = carry ? exponent_c1[7:0] : exponent_c0[7:0];
 
-    always_ff @(posedge clock) if(out.ready) begin
-        out.valid <= stage_3_valid;
+    always_ff @(posedge clock) begin
+        result.valid <= stage_3_valid;
         if(s3_special)begin
-            out.data <= s3_special_result;
+            result.value <= s3_special_result;
         end else if(overflow)begin
             // overflow, round to nearest gives infinity
-            out.data <= {s3_sign, 8'hFF, 23'b0};
+            result.value <= {s3_sign, 8'hFF, 23'b0};
         end else if(underflow)begin
-            out.data <= {s3_sign, 31'b0};
+            result.value <= {s3_sign, 31'b0};
         end else begin
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
-            out.data <= {s3_sign, (rounded_mantissa[23] | carry) ? exponent_field : 8'd0, rounded_mantissa[22:0]};
+            result.value <= {s3_sign, (rounded_mantissa[23] | carry) ? exponent_field : 8'd0, rounded_mantissa[22:0]};
         end
 
-        out.dest <= s3_dest;
-        out.user <= s3_user;
-        out.tlast <= s3_tlast;
+        result.destination <= s3_dest;
 
     end
 

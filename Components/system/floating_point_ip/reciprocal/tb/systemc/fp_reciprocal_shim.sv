@@ -15,9 +15,8 @@
 
 `timescale 10 ns / 1 ns
 
-// fp_reciprocal with plain ports instead of axi_stream interfaces: Verilator can not
-// have interface ports on the top level module, so this is what the SystemC testbench is connected to.
-// The ports have the width of the streams, the testbench adapts to them
+// fp_reciprocal with the ports of the streams the SystemC testbench drives and samples, so that the testbench does
+// not depend on the ports of fp_reciprocal
 module fp_reciprocal_shim (
     input wire clock,
     input wire reset,
@@ -35,31 +34,26 @@ module fp_reciprocal_shim (
     output wire out_tlast
 );
 
-    axi_stream #(.DATA_WIDTH(32)) in();
-    axi_stream #(.DATA_WIDTH(32)) out();
+    fcore_types::operation_result result;
 
-    assign in.valid = in_valid;
-    assign in.data = in_data;
-    assign in.dest = in_dest;
-    assign in.user = in_user;
-    assign in.tlast = in_tlast;
-    assign in_ready = in.ready;
-
-    assign out_valid = out.valid;
-    assign out_data = out.data;
-    assign out_dest = out.dest;
-    assign out_user = out.user;
-    assign out_tlast = out.tlast;
-    assign out.ready = out_ready;
+    // fp_reciprocal has no handshake: it takes an operand when enable is high and never holds back its input. The user
+    // of the input is the destination that comes out with the result. reset and out_ready are not used
+    assign in_ready = 1'b1;
 
     fp_reciprocal #(
         .FLUSH_DENORMALS(0)
     )dut (
         .clock(clock),
-        .reset(reset),
-        .enable(1),
-        .in(in),
-        .out(out)
+        .enable(in_valid),
+        .in_a(in_data),
+        .destination(in_user),
+        .result(result)
     );
+
+    assign out_valid = result.valid;
+    assign out_data = result.value;
+    assign out_dest = result.destination;
+    assign out_user = 32'b0;
+    assign out_tlast = 1'b0;
 
 endmodule
