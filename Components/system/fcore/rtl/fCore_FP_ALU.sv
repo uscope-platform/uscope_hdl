@@ -14,12 +14,10 @@
 // limitations under the License.
 
 `timescale 10ns / 1ns
-import fcore_isa::*;
 
 module fCore_FP_ALU #(
     parameter DATAPATH_WIDTH =32,
     PIPELINE_DEPTH=5,
-    OPCODE_WIDTH=8, 
     REGISTER_ADDR_WIDTH = 8,
     RECIPROCAL_PRESENT=0,
     BITMANIP_IMPLEMENTED = 0,
@@ -29,123 +27,73 @@ module fCore_FP_ALU #(
 )(
     input wire clock,
     input wire reset,
-    input wire [fcore_types::OPCODE_WIDTH-1:0] opcode,
     input fcore_types::flag_operation flag_operation,
-    axi_stream.slave operand_a,
-    axi_stream.slave operand_b,
-    axi_stream.slave operation,
-    axi_stream.master result,
-    axi_stream.master flags_results
+    input fcore_types::register_operation register_operation,
+    output fcore_types::operation_result result,
+    output fcore_types::operation_result flags_results
 );
 
 
-    reg [OPCODE_WIDTH-1:0] opcode_del = 0;
-
-    always_ff@(posedge clock) begin
-        opcode_del <= opcode;
-    end
     
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) add_result();
-    
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) reciprocal_result();
+    fcore_types::operation_result add_result, reciprocal_result, mul_result, fti_result,
+        itf_result, abs_result, csel_result, load_result, logic_result,
+        bitmanip_result, saturation_result, comparison_result;
 
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) mul_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) fti_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) itf_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) logic_result();
- 
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) comparison_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) saturation_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) ldc_operand_a();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) bitmanip_result();
-
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) abs_result();
- 
-    axi_stream #(
-        .USER_WIDTH(fcore_types::REGISTER_ADDRESS_WIDTH)
-    ) csel_result();
-
-    axi_stream logic_flag_result();
+    fcore_types::operation_result logic_flag_result;
  
 
     wire add_enable;
-    assign add_enable = (opcode_del == fcore_isa::ADD | opcode_del == fcore_isa::SUB);
+    assign add_enable = (register_operation.opcode == fcore_types::add | register_operation.opcode == fcore_types::sub);
     wire rec_enable;
-    assign rec_enable = (opcode_del == fcore_isa::REC);
+    assign rec_enable = (register_operation.opcode == fcore_types::rec);
     wire mul_enable;
-    assign mul_enable = (opcode_del == fcore_isa::MUL);
+    assign mul_enable = (register_operation.opcode == fcore_types::mul);
     wire fti_enable;
-    assign fti_enable = (opcode_del == fcore_isa::FTI);
+    assign fti_enable = (register_operation.opcode == fcore_types::fti);
     wire itf_enable;
-    assign itf_enable = (opcode_del == fcore_isa::ITF);
+    assign itf_enable = (register_operation.opcode == fcore_types::itf);
     wire ldc_enable;
-    assign ldc_enable = (opcode_del == fcore_isa::LDC);
+    assign ldc_enable = (register_operation.opcode == fcore_types::ldc);
     wire abs_enable;
-    assign abs_enable = (opcode_del == fcore_isa::ABS);
+    assign abs_enable = (register_operation.opcode == fcore_types::abs);
     wire csel_enable;
-    assign csel_enable = (opcode_del == fcore_isa::CSEL);
+    assign csel_enable = (register_operation.opcode == fcore_types::csel);
     wire logic_enable;
-    assign logic_enable = (opcode_del == fcore_isa::LAND | opcode_del == fcore_isa::LOR | opcode_del == fcore_isa::LXOR | opcode_del == fcore_isa::LNOT | opcode_del == fcore_isa::LFLAG);
+    assign logic_enable = (register_operation.opcode == fcore_types::land | register_operation.opcode == fcore_types::lor | register_operation.opcode == fcore_types::lxor | register_operation.opcode == fcore_types::lnot | register_operation.opcode == fcore_types::lflag);
     wire bitmanip_enable;
-    assign bitmanip_enable =  opcode_del == fcore_isa::POPCNT| opcode_del == fcore_isa::BSET | opcode_del == fcore_isa::BSEL;
+    assign bitmanip_enable =  register_operation.opcode == fcore_types::popcnt| register_operation.opcode == fcore_types::bset | register_operation.opcode == fcore_types::bsel;
     wire sat_enable;
-    assign sat_enable = opcode_del == fcore_isa::SATN | opcode_del == fcore_isa::SATP;
+    assign sat_enable = register_operation.opcode == fcore_types::satn | register_operation.opcode == fcore_types::satp;
     wire compare_enable;
-    assign compare_enable = opcode_del == fcore_isa::BGT | opcode_del == fcore_isa::BLE | opcode_del == fcore_isa::BEQ | opcode_del == fcore_isa::BNE;
+    assign compare_enable = register_operation.opcode == fcore_types::bgt | register_operation.opcode == fcore_types::ble | register_operation.opcode == fcore_types::beq | register_operation.opcode == fcore_types::bne;
 
         fp_add adder (
             .clock(clock),
             .enable(add_enable),
-            .in_a(operand_a.data),
-            .in_b(operand_b.data),
-            .operation(operation.data)
+            .in_a(register_operation.operand_a),
+            .in_b(register_operation.operand_b),
+            .destination(register_operation.destination),
+            .operation(register_operation.opcode == fcore_types::sub),
+            .result(add_result)
         );
 
-        fp_itf #(
-            .INPUT_WIDTH(32),
-            .FORWARD_USER("TRUE")
+        fcore_itf #(
+            .INPUT_WIDTH(32)
         ) itf (
             .clock(clock),
             .reset(reset),
             .enable(itf_enable),
-            .in(operand_a),
-            .out(itf_result)
+            .in(register_operation.operand_a),
+            .destination(register_operation.destination),
+            .result(itf_result)
         );
 
         fp_fti fti (
             .clock(clock),
-            .reset(reset),
             .enable(fti_enable),
-            .in(operand_b),
-            .out(fti_result)
+            .in(register_operation.operand_a),
+            .destination(register_operation.destination),
+            .result(fti_result)
         );
 
         fp_mul #(
@@ -153,9 +101,10 @@ module fCore_FP_ALU #(
         ) multiplier (
             .clock(clock),
             .enable(mul_enable),
-            .in_a(operand_a),
-            .in_b(operand_b),
-            .out(mul_result)
+            .in_a(register_operation.operand_a),
+            .in_b(register_operation.operand_b),
+            .destination(register_operation.destination),
+            .result(mul_result)
         );
 
     generate 
@@ -165,16 +114,15 @@ module fCore_FP_ALU #(
                 .EXACT_ROUNDING(EXACT_ROUNDING)
             ) reciprocal (
                 .clock(clock),
-                .reset(reset),
                 .enable(rec_enable),
-                .in(operand_a),
-                .out(reciprocal_result)
+                .in(register_operation.operand_a),
+                .destination(register_operation.destination),
+                .result(reciprocal_result)
             );
         end else begin
             assign reciprocal_result.valid = 0;
-            assign reciprocal_result.data = 0;
-            assign reciprocal_result.user = 0;
-            assign reciprocal_result.dest = 0;
+            assign reciprocal_result.value = 0;
+            assign reciprocal_result.destination = 0;
         end
         
     endgenerate  
@@ -193,7 +141,7 @@ module fCore_FP_ALU #(
         .itf_result(itf_result),
         .sat_result(saturation_result),
         .logic_result(logic_result),
-        .load_result(ldc_operand_a),
+        .load_result(load_result),
         .bitmanip_result(bitmanip_result),
         .abs_result(abs_result),
         .csel_result(csel_result),
@@ -211,42 +159,37 @@ module fCore_FP_ALU #(
     
     always_ff@(posedge clock) begin
         abs_result.valid <= 0;
-        abs_result.user <= 0;
-        abs_result.data <= 0;
-        if(operand_a.valid & abs_enable)begin
-            case(operation.data)
-                4:begin
-                    abs_result.valid <= 1;
-                    abs_result.user <= operand_a.user;
-                    abs_result.data <= {0, operand_a.data[30:0]};  
-                end
-            endcase
+        abs_result.destination <= 0;
+        abs_result.value <= 0;
+        if(register_operation.valid & abs_enable)begin
+            abs_result.valid <= 1;
+            abs_result.destination <= register_operation.destination;
+            abs_result.value <= {1'b0, register_operation.operand_a[30:0]};  
         end
     end
 
 
     ////////////////////////////////////////////////
-    //              ABSOLUTE VALUE                //
+    //          CONDITIONAL SELECTION             //
     ////////////////////////////////////////////////
     
     generate
         if(CONDITIONAL_SELECT_IMPLEMENTED==1)begin
             always_ff@(posedge clock) begin
                 csel_result.valid <= 0;
-                csel_result.user <= 0;
-                csel_result.data <= 0;
-                if(operand_a.valid & csel_enable)begin
+                csel_result.destination <= 0;
+                csel_result.value <= 0;
+                if(register_operation.valid & csel_enable)begin
                     csel_result.valid <= 1;
-                    csel_result.user <= operand_a.user;
-                    csel_result.data <= flag_operation.operand_a ? operand_a.data : operand_b.data;
+                    csel_result.destination <= register_operation.destination;
+                    csel_result.value <= flag_operation.operand_a ? register_operation.operand_a : register_operation.operand_b;
                 end
             end
 
         end else begin
             assign csel_result.valid = 0;
-            assign csel_result.data = 0;
-            assign csel_result.user = 0;
-            assign csel_result.dest = 0;
+            assign csel_result.value = 0;
+            assign csel_result.destination = 0;
         end
     endgenerate
 
@@ -260,21 +203,18 @@ module fCore_FP_ALU #(
                 .reset(reset),
                 .enable(logic_enable),
                 .flag_operation(flag_operation),
-                .operand_a(operand_a),
-                .operand_b(operand_b),
-                .operation(operation),
+                .operation(register_operation),
                 .result(logic_result),
                 .flag_result(logic_flag_result)
             );
         end else begin
             assign logic_result.valid = 0;
-            assign logic_result.data = 0;
-            assign logic_result.user = 0;
-            assign logic_result.dest = 0;
+            assign logic_result.value = 0;
+            assign logic_result.destination = 0;
+        
             assign logic_flag_result.valid = 0;
-            assign logic_flag_result.data = 0;
-            assign logic_flag_result.user = 0;
-            assign logic_flag_result.dest = 0;
+            assign logic_flag_result.value = 0;
+            assign logic_flag_result.destination = 0;
             
         end
     endgenerate
@@ -288,18 +228,15 @@ module fCore_FP_ALU #(
                 .clock(clock),
                 .reset(reset),
                 .enable(bitmanip_enable),
-                .operand_a(operand_a),
-                .operand_b(operand_b),
                 .flag_in(flag_operation.operand_a),
-                .operation(operation),
+                .operation(register_operation),
                 .result(bitmanip_result)
             );
         end else begin
             // an undriven valid is X, and the combiner ORs all of them: the result valid would be X forever
             assign bitmanip_result.valid = 0;
-            assign bitmanip_result.data = 0;
-            assign bitmanip_result.user = 0;
-            assign bitmanip_result.dest = 0;
+            assign bitmanip_result.value = 0;
+            assign bitmanip_result.destination = 0;
         end
     endgenerate
 
@@ -309,15 +246,12 @@ module fCore_FP_ALU #(
     ////////////////////////////////////////////////
 
     FP_saturator #(
-        .DATA_WIDTH(32),
-        .SELCTION_DEST(0)
+        .DATA_WIDTH(32)
     ) saturator(
         .clock(clock),
         .reset(reset),
         .enable(sat_enable),
-        .operand_a(operand_a.data),
-        .operand_b(operand_b.data),
-        .operation(operation),
+        .operation(register_operation),
         .result(saturation_result)
     );
 
@@ -329,9 +263,7 @@ module fCore_FP_ALU #(
         .clock(clock),
         .reset(reset),
         .enable(compare_enable),
-        .operand_a(operand_a),
-        .operand_b(operand_b),
-        .operation(operation),
+        .operation(register_operation),
         .result(comparison_result)
     );
 
@@ -339,9 +271,9 @@ module fCore_FP_ALU #(
     //                    LDC                     //
     ////////////////////////////////////////////////
     always_ff@(posedge clock) begin
-        ldc_operand_a.valid <= operand_a.valid & ldc_enable;
-        ldc_operand_a.data <= operand_a.dest;
-        ldc_operand_a.dest <= operand_a.user;
+        load_result.valid <= register_operation.valid & ldc_enable;
+        load_result.value <= register_operation.load_constant;
+        load_result.destination <= register_operation.destination;
     end
 
 endmodule

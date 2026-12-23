@@ -25,10 +25,9 @@ module fCore_tracer #(
     input wire flag_in_a,
     input wire flag_in_b,
     axi_stream.slave instruction_stream,
-    axi_stream.slave operand_a,
-    axi_stream.slave operand_b,
-    axi_stream.slave operation,
-    axi_stream.slave result,
+    // what the ALU executes: the operands with their addresses, the destination and the opcode
+    input fcore_types::register_operation operation,
+    input fcore_types::operation_result result,
     axi_stream.master efi_arguments,
     axi_stream.slave efi_results,
     axi_stream.slave efi_writeback,
@@ -75,24 +74,24 @@ module fCore_tracer #(
 
                     // operand A
                     
-                    cast_tmp.hextoa(operand_a.data);
+                    cast_tmp.hextoa(operation.operand_a);
                     state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(operand_a.dest);
+                    cast_tmp.hextoa(operation.address_a);
                     state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(operand_a.user);
+                    cast_tmp.hextoa(operation.destination);
                     state = {state, cast_tmp, "|"};
 
                     // operand B
 
-                    cast_tmp.hextoa(operand_b.data);
+                    cast_tmp.hextoa(operation.operand_b);
                     state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(operand_b.dest);
+                    cast_tmp.hextoa(operation.address_b);
                     state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(operand_b.user);
+                    cast_tmp.hextoa(operation.destination);
                     state = {state, cast_tmp, "|"};
 
                     // operand C
@@ -103,15 +102,15 @@ module fCore_tracer #(
                     state = {state, cast_tmp, "|"};
                     // operation
 
-                    cast_tmp.hextoa(operation.data);
+                    cast_tmp.hextoa(int'(operation.opcode));
                     state = {state, cast_tmp, "|"};
                     
                     // result
 
-                    cast_tmp.hextoa(result.data);
+                    cast_tmp.hextoa(result.value);
                     state = {state, cast_tmp, "|"};
 
-                    cast_tmp.hextoa(result.dest);
+                    cast_tmp.hextoa(result.destination);
                     state = {state, cast_tmp, "|"};
 
                     // efi_arguments

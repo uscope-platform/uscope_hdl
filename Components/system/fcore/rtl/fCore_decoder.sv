@@ -25,19 +25,13 @@ module fCore_decoder #(
     input wire reset,
     input wire enable,
     input wire [$clog2(fcore_types::MAXIMUM_CHANNELS+1)-1:0] n_channels,
-    input wire [fcore_types::BASE_REGISTER_ADDRESS_PORTION-1:0] writeback_addr,
     input wire [INSTRUCTION_WIDTH-1:0] load_data,
-    output reg [fcore_types::OPCODE_WIDTH-1:0] exec_opcode,
-    output reg common_io_sel_a,
-    output reg common_io_sel_b,
-    output reg common_io_sel_c,
     output reg core_stop,
     output reg fault,
     output fcore_types::flag_operation flag_op,
+    output fcore_types::register_operation reg_op,
     axi_stream.slave instruction_stream,
-    axi_stream.master operand_a_if,
-    axi_stream.master operand_b_if,
-    axi_stream.master operation_if
+    output fcore_types::efi_operation efi_op
     );
 
     //fcore_operations current_operation;
@@ -80,70 +74,53 @@ module fCore_decoder #(
 
     always@(posedge clock)begin
         core_stop <= 0;
-        exec_opcode <= 0;
         fault <= 0;
-        operand_a_if.valid <= 0;
-        operand_b_if.valid <= 0;
-        operation_if.valid <= 0;
-        // an operand comes from the registers unless its instruction says otherwise
-        common_io_sel_a <= 0;
-        common_io_sel_b <= 0;
         flag_op.valid <= 0;
+        reg_op.valid <= 0;
+        reg_op.opcode <= opcode;
         if(enable)begin
-            exec_opcode <= opcode;
             case(opcode)
                 fcore_types::add: begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 0;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::sub: begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 1;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::mul: begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operand_b_if.user <= operand_b+channel_offset;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::rec: begin
-                    common_io_sel_a <= common_io_a;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= operand_b+channel_offset;
-                    operand_a_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::fti:begin
-                    common_io_sel_b <= common_io_a;
-                    operand_b_if.dest <= operand_a+channel_offset;
-                    operand_b_if.user <= operand_b+channel_offset;
-                    operand_b_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;  
                 end
                 fcore_types::itf:begin
-                    common_io_sel_a <= common_io_a;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= operand_b+channel_offset;
-                    operand_a_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::lflag:begin
                     // the flags to read, the result and its destination come out of the flag file and the streams together
@@ -154,242 +131,146 @@ module fCore_decoder #(
                     flag_op.truth_table <= flag_sel;  // truth table of the function: result = flag_sel[{flag_a, flag_b}]
                 end
                 fcore_types::ldc:begin
-                    operand_a_if.dest <= load_data;
-                    operand_a_if.user <= operand_a+channel_offset;
-                    operand_a_if.valid <= 1;
+                    reg_op.load_constant <= load_data;
+                    reg_op.destination <= operand_a+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::bgt:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 'b100100;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= {channel_address, alu_dest[3:0]};
+                    reg_op.valid <= 1;
                 end
                 fcore_types::ble:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= {channel_address, alu_dest[3:0]}; 
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 'b011100;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= {channel_address, alu_dest[3:0]};
+                    reg_op.valid <= 1;
                 end
                 fcore_types::beq:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 'b010100;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= {channel_address, alu_dest[3:0]};
+                    reg_op.valid <= 1;
                 end
                 fcore_types::bne:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_a_if.valid <= 1; 
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= {channel_address, alu_dest[3:0]};
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 'b101100;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= {channel_address, alu_dest[3:0]};
+                    reg_op.valid <= 1;
                 end
                 fcore_types::csel: begin
-
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                     flag_op.address_a <= {channel_address, flag_sel};
                 end
                 fcore_types::popcnt:begin
-                    common_io_sel_a <= common_io_a;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= operand_b+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operation_if.data <= 3;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::abs:begin
-                    common_io_sel_a <= common_io_a;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= operand_b+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operation_if.data <= 4;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::land:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 0;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::lor:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= 5;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 1;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::lxor:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= 5;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 6;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::bset:begin
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                     flag_op.address_a <= {channel_address, flag_sel};
-                    operation_if.data <=  7;
-                    operation_if.valid <= 1;
                 end
                 fcore_types::bsel:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 5;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::lnot:begin
-                    common_io_sel_a <= common_io_a;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= operand_b+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operation_if.data <= 2;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.destination <= operand_b+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::satp:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 1;
-                    operation_if.user <= alu_dest+channel_offset;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::satn:begin
-                    common_io_sel_a <= common_io_a;
-                    common_io_sel_b <= common_io_b;
-                    operand_a_if.dest <= operand_a+channel_offset;
-                    operand_a_if.user <= alu_dest+channel_offset;
-                    operand_a_if.valid <= 1;
-                    operand_b_if.dest <= operand_b+channel_offset;
-                    operand_b_if.user <= alu_dest+channel_offset;
-                    operand_b_if.valid <= 1;
-                    operation_if.data <= 0;
-                    operation_if.user <= alu_dest+channel_offset;
-                    operation_if.valid <= 1;
+                    reg_op.common_a <= common_io_a;
+                    reg_op.common_b <= common_io_b;
+                    reg_op.address_a <= operand_a+channel_offset;
+                    reg_op.address_b <= operand_b+channel_offset;
+                    reg_op.destination <= alu_dest+channel_offset;
+                    reg_op.valid <= 1;
                 end
                 fcore_types::efi:begin
-                    operand_a_if.dest <= operand_b;
-                    operand_a_if.user <= operand_a;
-                    operand_b_if.dest <= alu_dest;
+                    // not cleared with the rest: the handler reads it some clocks after the decode
+                    efi_op.arguments_base <= operand_a;
+                    efi_op.length <= operand_b;
+                    efi_op.return_base <= alu_dest;
                 end
                 fcore_types::stop:begin
                     core_stop <= 1;
                 end         
                 fcore_types::nop: begin
-                    common_io_sel_a <= 0;
-                    common_io_sel_b <= 0;
-                    operand_a_if.dest <= 0;
-                    operand_a_if.user <= 0;
-                    operand_a_if.valid <= 0;
-
-                    operand_b_if.dest <= 0;
-                    operand_b_if.user <= 0;
-                    operand_b_if.valid <= 0;
-
-                    operation_if.data <= 0;
-                    operation_if.dest <= 0;
-                    operation_if.valid <= 0;
-                    operation_if.user <= 0;
+                    reg_op <= '0;
                 end
                 default: begin
-                    common_io_sel_a <= 0;
-                    common_io_sel_b <= 0;
-                    operand_a_if.dest <= 0;
-                    operand_a_if.user <= 0;
-                    operand_a_if.valid <= 0;
-
-                    operand_b_if.dest <= 0;
-                    operand_b_if.user <= 0;
-                    operand_b_if.valid <= 0;
-
-                    operation_if.data <= 0;
-                    operation_if.dest <= 0;
-                    operation_if.valid <= 0;
-                    operation_if.user <= 0;
+                    reg_op <= '0;
                     fault <= 1;
-                    exec_opcode <= 0;
                     if(HALT_ON_FAULT) core_stop<= 1;
                 end
             endcase
         end else begin
-            common_io_sel_a <= 0;
-            common_io_sel_b <= 0;
-            common_io_sel_c <= 0;
-            operand_a_if.dest <= 0;
-            operand_a_if.user <= 0;
-            operand_a_if.valid <= 0;
-
-            operand_b_if.dest <= 0;
-            operand_b_if.user <= 0;
-            operand_b_if.valid <= 0;
-
-            operation_if.data <= 0;
-            operation_if.dest <= 0;
-            operation_if.valid <= 0;
-            operation_if.user <= 0;
+            reg_op <= '0;
         end
 
     end
