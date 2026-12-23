@@ -57,12 +57,12 @@ public:
     }
 
 private:
-    // dest, user and tlast change at every input, to see them follow the right result
+    // the user of the input is the destination of fp_fti, it changes at every input to see it follow the right result
     void send(uint32_t value) {
         const auto n = static_cast<uint32_t>(sent++);
         const sctb::axis_beat<> beat = {value, n, n + user_offset, (n & 1) != 0};
         master.write(beat);
-        scoreboard.expect({model.reference(value), beat.dest, beat.user, beat.tlast}, value);
+        scoreboard.expect({model.reference(value), beat.user, 0, false}, value);
     }
 
     // clock cycles from an input to its result

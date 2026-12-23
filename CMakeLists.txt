@@ -34,6 +34,7 @@ add_subdirectory(Components/system/floating_point_ip/adder/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/multiplier/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/reciprocal/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/fti/tb/systemc)
+add_subdirectory(Components/system/floating_point_ip/itf/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/fp32_to_fp64/tb/systemc)
 add_subdirectory(Components/system/floating_point_ip/fp64_to_fp32/tb/systemc)
 

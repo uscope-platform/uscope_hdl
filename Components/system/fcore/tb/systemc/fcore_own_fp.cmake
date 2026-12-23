@@ -13,10 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The floating point units of fCore: fp_itf, fp_fti, fp_add, fp_mul and fp_reciprocal
+# The floating point units of fCore: fcore_itf, fp_fti, fp_add, fp_mul and fp_reciprocal
 set(FCORE_OWN_FP_RTL
     ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/itf_rounding_engine.sv
-    ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/fp_itf.sv
+    ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/fcore_itf.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/fti/rtl/fti_rounding_engine.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/fti/rtl/fp_fti.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/adder/rtl/fp_add.sv

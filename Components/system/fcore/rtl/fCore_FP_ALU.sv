@@ -124,10 +124,9 @@ module fCore_FP_ALU #(
         fp_add adder (
             .clock(clock),
             .enable(add_enable),
-            .in_a(operand_a),
-            .in_b(operand_b),
-            .operation(operation.data),
-            .out(add_result)
+            .in_a(operand_a.data),
+            .in_b(operand_b.data),
+            .operation(operation.data)
         );
 
         fp_itf #(

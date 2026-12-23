@@ -19,5 +19,6 @@
 sctb_add_test(fp_fti_exhaustive
     SOURCES exhaustive.cpp
     TOP fp_fti_shim
-    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/fti/rtl/fp_fti.sv
+    RTL ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ISA.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/fti/rtl/fp_fti.sv
         ${SCTB_COMPONENTS}/system/floating_point_ip/fti/rtl/fti_rounding_engine.sv)
