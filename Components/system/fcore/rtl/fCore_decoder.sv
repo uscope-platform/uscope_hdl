@@ -77,52 +77,45 @@ module fCore_decoder #(
         fault <= 0;
         flag_op.valid <= 0;
         reg_op.valid <= 0;
-        reg_op.opcode <= opcode;
         if(enable)begin
+            // the fields every instruction has in the same place: the cases only say which of them are used,
+            // and where the destination is
+            reg_op.opcode <= opcode;
+            reg_op.common_a <= common_io_a;
+            reg_op.common_b <= common_io_b;
+            reg_op.address_a <= operand_a+channel_offset;
+            reg_op.address_b <= operand_b+channel_offset;
+            reg_op.destination <= alu_dest+channel_offset;
+            reg_op.load_constant <= load_data;
+
             case(opcode)
-                fcore_types::add: begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
+                // two operands, and the destination in the third field
+                fcore_types::add, fcore_types::sub, fcore_types::mul,
+                fcore_types::land, fcore_types::lor, fcore_types::lxor,
+                fcore_types::satp, fcore_types::satn, fcore_types::bsel: begin
                     reg_op.valid <= 1;
                 end
-                fcore_types::sub: begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
+                // the same, with the flag that selects or is written into the bit
+                fcore_types::csel, fcore_types::bset: begin
                     reg_op.valid <= 1;
+                    flag_op.address_a <= {channel_address, flag_sel};
                 end
-                fcore_types::mul: begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::rec: begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
+                // one operand, the destination is in the second field
+                fcore_types::rec, fcore_types::fti, fcore_types::itf,
+                fcore_types::popcnt, fcore_types::abs, fcore_types::lnot: begin
                     reg_op.destination <= operand_b+channel_offset;
                     reg_op.valid <= 1;
                 end
-                fcore_types::fti:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.destination <= operand_b+channel_offset;
-                    reg_op.valid <= 1;  
-                end
-                fcore_types::itf:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.destination <= operand_b+channel_offset;
+                // two operands, the result is a flag
+                fcore_types::bgt, fcore_types::ble, fcore_types::beq, fcore_types::bne: begin
+                    reg_op.destination <= {channel_address, alu_dest[3:0]};
                     reg_op.valid <= 1;
                 end
-                fcore_types::lflag:begin
+                fcore_types::ldc: begin
+                    reg_op.destination <= operand_a+channel_offset;
+                    reg_op.valid <= 1;
+                end
+                fcore_types::lflag: begin
                     // the flags to read, the result and its destination come out of the flag file and the streams together
                     flag_op.address_a <= {channel_address, operand_a[3:0]};
                     flag_op.address_b <= {channel_address, operand_b[3:0]};
@@ -130,136 +123,15 @@ module fCore_decoder #(
                     flag_op.destination_register <= {channel_address, alu_dest[3:0]};
                     flag_op.truth_table <= flag_sel;  // truth table of the function: result = flag_sel[{flag_a, flag_b}]
                 end
-                fcore_types::ldc:begin
-                    reg_op.load_constant <= load_data;
-                    reg_op.destination <= operand_a+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::bgt:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= {channel_address, alu_dest[3:0]};
-                    reg_op.valid <= 1;
-                end
-                fcore_types::ble:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= {channel_address, alu_dest[3:0]};
-                    reg_op.valid <= 1;
-                end
-                fcore_types::beq:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= {channel_address, alu_dest[3:0]};
-                    reg_op.valid <= 1;
-                end
-                fcore_types::bne:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= {channel_address, alu_dest[3:0]};
-                    reg_op.valid <= 1;
-                end
-                fcore_types::csel: begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                    flag_op.address_a <= {channel_address, flag_sel};
-                end
-                fcore_types::popcnt:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.destination <= operand_b+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::abs:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.destination <= operand_b+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::land:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::lor:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::lxor:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::bset:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                    flag_op.address_a <= {channel_address, flag_sel};
-                end
-                fcore_types::bsel:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::lnot:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.destination <= operand_b+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::satp:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::satn:begin
-                    reg_op.common_a <= common_io_a;
-                    reg_op.common_b <= common_io_b;
-                    reg_op.address_a <= operand_a+channel_offset;
-                    reg_op.address_b <= operand_b+channel_offset;
-                    reg_op.destination <= alu_dest+channel_offset;
-                    reg_op.valid <= 1;
-                end
-                fcore_types::efi:begin
+                fcore_types::efi: begin
                     // not cleared with the rest: the handler reads it some clocks after the decode
                     efi_op.arguments_base <= operand_a;
                     efi_op.length <= operand_b;
                     efi_op.return_base <= alu_dest;
                 end
-                fcore_types::stop:begin
+                fcore_types::stop: begin
                     core_stop <= 1;
-                end         
+                end
                 fcore_types::nop: begin
                     reg_op <= '0;
                 end
