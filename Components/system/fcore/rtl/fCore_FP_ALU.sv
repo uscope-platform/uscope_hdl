@@ -16,9 +16,6 @@
 `timescale 10ns / 1ns
 
 module fCore_FP_ALU #(
-    parameter DATAPATH_WIDTH =32,
-    PIPELINE_DEPTH=5,
-    REGISTER_ADDR_WIDTH = 8,
     RECIPROCAL_PRESENT=0,
     BITMANIP_IMPLEMENTED = 0,
     LOGIC_IMPLEMENTED = 0,

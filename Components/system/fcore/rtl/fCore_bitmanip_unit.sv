@@ -15,9 +15,7 @@
 
 `timescale 10ns / 1ns
 
-module fCore_bitmanip_unit#(
-    parameter OPCODE_WIDTH = 6
-)(
+module fCore_bitmanip_unit (
     input wire clock,
     input wire reset,
     input wire enable,

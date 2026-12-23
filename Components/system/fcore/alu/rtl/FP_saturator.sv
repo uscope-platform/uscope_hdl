@@ -16,8 +16,7 @@
 `timescale 10ns / 1ns
 
 module FP_saturator #(
-    DATA_WIDTH = 32,
-    SELCTION_DEST = 6
+    DATA_WIDTH = 32
     ) (
     input wire clock,
     input wire reset,

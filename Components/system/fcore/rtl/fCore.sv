@@ -54,15 +54,9 @@ module fCore #(
     axi_stream.master axis_dma_read_response
 );
 
-
-
-    // Maximum number of supported channels
-
     // Width of the instruction address
     localparam ADDR_WIDTH = $clog2(INSTRUCTION_STORE_SIZE);
 
-    // Size of the register file
-    localparam PIPELINE_DEPTH = RECIPROCAL_PRESENT == 1 ? 8 : 5;
     ///////////////////////////////
     //        PIPELINE           //
     ///////////////////////////////
@@ -158,7 +152,6 @@ module fCore #(
         .RECIPROCAL_PRESENT(RECIPROCAL_PRESENT),
         .BITMANIP_IMPLEMENTED(BITMANIP_IMPLEMENTED),
         .LOGIC_IMPLEMENTED(LOGIC_IMPLEMENTED),
-        .PIPELINE_DEPTH(PIPELINE_DEPTH),
         .EXACT_ROUNDING(EXACT_ROUNDING)
     )executor(
         .clock(clock),
