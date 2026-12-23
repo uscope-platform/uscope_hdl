@@ -15,49 +15,39 @@
 // limitations under the License.
 `timescale 10 ns / 1 ns
 
-module fp_add #(
-    string FORWARD_USER = "A",
-    string FORWARD_DEST = "A",
-    string FORWARD_TLAST = "A"
-)(
+module fp_add (
     input wire clock,
     input wire enable,
     input wire operation,
-    axi_stream.slave in_a,
-    axi_stream.slave in_b,
-    axi_stream.master out
+    input wire [31:0] in_a,
+    input wire [31:0] in_b,
+    input wire [31:0] destination,
+    output fcore_types::operation_result result
 );
 
-    localparam dest_width = FORWARD_DEST == "A" ? in_a.DEST_WIDTH : in_b.DEST_WIDTH;
-    localparam user_width = FORWARD_USER == "A" ? in_a.USER_WIDTH : in_b.USER_WIDTH;
-
-    // out.ready enables the whole pipeline, when it is low every register holds its value
-    // the three inputs are expected to be valid together
-    assign in_a.ready = out.ready;
-    assign in_b.ready = out.ready;
 
     wire inputs_valid;
-    assign inputs_valid = in_a.valid & in_b.valid & enable;
+    assign inputs_valid = enable;
 
     // infinities and NaNs skip the datapath, the result is decided on the inputs and carried to the output
     wire in_b_sign;
-    assign in_b_sign = in_b.data[31] ^ operation;
+    assign in_b_sign = in_b[31] ^ operation;
 
     wire a_is_nan, a_is_infinity, b_is_nan, b_is_infinity;
-    assign a_is_nan = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] != 0);
-    assign a_is_infinity = (in_a.data[30:23] == 8'hFF) && (in_a.data[22:0] == 0);
-    assign b_is_nan = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] != 0);
-    assign b_is_infinity = (in_b.data[30:23] == 8'hFF) && (in_b.data[22:0] == 0);
+    assign a_is_nan = (in_a[30:23] == 8'hFF) && (in_a[22:0] != 0);
+    assign a_is_infinity = (in_a[30:23] == 8'hFF) && (in_a[22:0] == 0);
+    assign b_is_nan = (in_b[30:23] == 8'hFF) && (in_b[22:0] != 0);
+    assign b_is_infinity = (in_b[30:23] == 8'hFF) && (in_b[22:0] == 0);
 
     // an infinity minus itself is a NaN
     wire infinities_cancel;
-    assign infinities_cancel = a_is_infinity & b_is_infinity & (in_a.data[31] != in_b_sign);
+    assign infinities_cancel = a_is_infinity & b_is_infinity & (in_a[31] != in_b_sign);
 
     reg [31:0] special_result;
     always_comb begin
         special_result = {in_b_sign, 8'hFF, 23'b0};
         if(a_is_infinity)begin
-            special_result = {in_a.data[31], 8'hFF, 23'b0};
+            special_result = {in_a[31], 8'hFF, 23'b0};
         end
         if(a_is_nan | b_is_nan | infinities_cancel)begin
             special_result = 32'h7FC00000;
@@ -80,40 +70,22 @@ module fp_add #(
     reg s0_special = 0;
     reg [31:0] s0_special_result = 0;
 
-    reg [user_width-1:0] s0_user;
-    reg [dest_width-1:0] s0_dest;
-    reg s0_tlast;
+    reg [31:0] s0_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         stage_0_valid <= inputs_valid;
-        s0_special <= (in_a.data[30:23] == 8'hFF) | (in_b.data[30:23] == 8'hFF);
+        s0_special <= (in_a[30:23] == 8'hFF) | (in_b[30:23] == 8'hFF);
         s0_special_result <= special_result;
         if(inputs_valid)begin
-            s0_a_sign <= in_a.data[31];
-            s0_a_exponent <= (in_a.data[30:23] == 0) ? 8'd1 : in_a.data[30:23];
-            s0_a_mantissa <= {in_a.data[30:23] != 0, in_a.data[22:0]};
+            s0_a_sign <= in_a[31];
+            s0_a_exponent <= (in_a[30:23] == 0) ? 8'd1 : in_a[30:23];
+            s0_a_mantissa <= {in_a[30:23] != 0, in_a[22:0]};
 
             s0_b_sign <= in_b_sign;
-            s0_b_exponent <= (in_b.data[30:23] == 0) ? 8'd1 : in_b.data[30:23];
-            s0_b_mantissa <= {in_b.data[30:23] != 0, in_b.data[22:0]};
+            s0_b_exponent <= (in_b[30:23] == 0) ? 8'd1 : in_b[30:23];
+            s0_b_mantissa <= {in_b[30:23] != 0, in_b[22:0]};
 
-
-            if(FORWARD_USER == "A")
-                s0_user <= in_a.user;
-            else if(FORWARD_USER == "B")
-                s0_user <= in_b.user;
-
-            if(FORWARD_DEST == "A")
-                s0_dest <= in_a.dest;
-            else if(FORWARD_DEST == "B")
-                s0_dest <= in_b.dest;
-
-            if(FORWARD_TLAST == "A")
-                s0_tlast <= in_a.tlast;
-            else if(FORWARD_TLAST == "B")
-                s0_tlast <= in_b.tlast;
-
-
+            s0_dest <= destination;
         end
     end
 
@@ -136,11 +108,9 @@ module fp_add #(
     reg [7:0] s1_b_exponent = 0;
     reg [23:0] s1_b_mantissa = 0;
 
-    reg [user_width-1:0] s1_user;
-    reg [dest_width-1:0] s1_dest;
-    reg s1_tlast;
+    reg [31:0] s1_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         s1_a_sign <= s0_a_sign;
         s1_a_exponent <= s0_a_exponent;
         s1_a_mantissa <= s0_a_mantissa;
@@ -163,9 +133,7 @@ module fp_add #(
             flip_operands <= 1;
         end
 
-        s1_user <= s0_user;
         s1_dest <= s0_dest;
-        s1_tlast <= s0_tlast;
     end
 
     function automatic [4:0] trailing_zeros (
@@ -210,11 +178,9 @@ module fp_add #(
 
     reg [23+3+1:0] s2_result_mantissa = 0;
 
-    reg [user_width-1:0] s2_user;
-    reg [dest_width-1:0] s2_dest;
-    reg s2_tlast;
+    reg [3:0] s2_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
     
         s2_sign <= flip_operands ? s1_b_sign : s1_a_sign;
         s2_exponent <= flip_operands ? s1_b_exponent : s1_a_exponent;
@@ -229,9 +195,7 @@ module fp_add #(
             s2_result_mantissa <= shifted_mantissa_1 - shifted_mantissa_2;
         end
 
-        s2_user <= s1_user;
         s2_dest <= s1_dest;
-        s2_tlast <= s1_tlast;
 
     end
 
@@ -267,11 +231,9 @@ module fp_add #(
     reg signed [9:0] s3_exponent = 0;
     reg [23+3:0] s3_mantissa = 0;
 
-    reg [user_width-1:0] s3_user;
-    reg [dest_width-1:0] s3_dest;
-    reg s3_tlast;
+    reg [31:0] s3_dest;
 
-    always_ff @(posedge clock) if(out.ready) begin
+    always_ff @(posedge clock) begin
         stage_3_valid <= stage_2_valid;
         s3_special <= s2_special;
         s3_special_result <= s2_special_result;
@@ -290,10 +252,8 @@ module fp_add #(
             s3_mantissa <= s2_result_mantissa << shift;
             s3_exponent <= $signed({2'b0, s2_exponent}) - $signed({5'b0, shift});
         end
-
-        s3_user <= s2_user;
+        
         s3_dest <= s2_dest;
-        s3_tlast <= s2_tlast;
     end
 
     /////////////////////////////////////////
@@ -312,23 +272,21 @@ module fp_add #(
     assign carry = rounded_mantissa[24];
     assign rounded_exponent = s3_exponent + $signed({9'b0, carry});
 
-    always_ff @(posedge clock) if(out.ready) begin
-        out.valid <= stage_3_valid;
+    always_ff @(posedge clock) begin
+        result.valid <= stage_3_valid;
         if(s3_special)begin
-            out.data <= s3_special_result;
+            result.value <= s3_special_result;
         end else if(rounded_exponent >= 10'sd255)begin
             // overflow, round to nearest gives infinity
-            out.data <= {s3_sign, 8'hFF, 23'b0};
+            result.value <= {s3_sign, 8'hFF, 23'b0};
         end else if(carry)begin
-            out.data <= {s3_sign, rounded_exponent[7:0], 23'b0};
+            result.value <= {s3_sign, rounded_exponent[7:0], 23'b0};
         end else begin
             // the exponent field is 0 for denormals, the hidden bit is 0 when the number is not normal
-            out.data <= {s3_sign, rounded_mantissa[23] ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};
+            result.value <= {s3_sign, rounded_mantissa[23] ? rounded_exponent[7:0] : 8'd0, rounded_mantissa[22:0]};
         end
 
-        out.dest <= s3_dest;
-        out.user <= s3_user;
-        out.tlast <= s3_tlast;
+        result.destination <= s3_dest;
         
     end
 

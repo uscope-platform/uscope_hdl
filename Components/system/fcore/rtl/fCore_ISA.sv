@@ -118,13 +118,21 @@ package fcore_types;
     } flag_operation;
 
     typedef struct packed {
-        
         bit [REGISTER_ADDRESS_WIDTH-1:0] address_a;
         bit [REGISTER_ADDRESS_WIDTH-1:0] address_b;
         bit [REGISTER_ADDRESS_WIDTH-1:0] destination;
         bit [31:0] operand_a;
         bit [31:0] operand_b;
         opcode_t opcode;
+        bit valid;
+        bit common_a;
+        bit common_b;
     } register_operation;
+
+    typedef struct packed{
+        bit [31:0] destination;
+        bit [31:0] value;
+        bit valid;
+    } operation_result;
 
 endpackage

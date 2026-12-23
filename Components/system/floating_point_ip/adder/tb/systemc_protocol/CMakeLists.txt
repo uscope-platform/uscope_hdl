@@ -21,4 +21,5 @@ sctb_add_test(fp_add_protocol
     TOP fp_add_shim
     SHIM ${CMAKE_CURRENT_LIST_DIR}/../systemc/fp_add_shim.sv
     INCLUDES ${CMAKE_CURRENT_LIST_DIR}/../systemc
-    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/adder/rtl/fp_add.sv)
+    RTL ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ISA.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/adder/rtl/fp_add.sv)

@@ -15,9 +15,8 @@
 
 `timescale 10 ns / 1 ns
 
-// fp_add with plain ports instead of axi_stream interfaces: Verilator can not
-// have interface ports on the top level module, so this is what the SystemC testbench is connected to.
-// The ports have the width of the streams, the testbench adapts to them.
+// fp_add with the ports of the streams the SystemC testbench drives and samples, so that the testbench does not
+// depend on the ports of fp_add. out_ready is not used, fp_add does not hold its output.
 // fp_add has no reset, the port is only there because the testbench connects it
 module fp_add_shim (
     input wire clock,
@@ -48,46 +47,29 @@ module fp_add_shim (
     output wire out_tlast
 );
 
-    axi_stream #(.DATA_WIDTH(32)) in_a();
-    axi_stream #(.DATA_WIDTH(32)) in_b();
-    axi_stream #(.DATA_WIDTH(1)) operation();
-    axi_stream #(.DATA_WIDTH(32)) out();
+    fcore_types::operation_result result;
 
-    assign in_a.valid = in_a_valid;
-    assign in_a.data = in_a_data;
-    assign in_a.dest = in_a_dest;
-    assign in_a.user = in_a_user;
-    assign in_a.tlast = in_a_tlast;
-    assign in_a_ready = in_a.ready;
-
-    assign in_b.valid = in_b_valid;
-    assign in_b.data = in_b_data;
-    assign in_b.dest = in_b_dest;
-    assign in_b.user = in_b_user;
-    assign in_b.tlast = in_b_tlast;
-    assign in_b_ready = in_b.ready;
-
-    assign operation.valid = operation_valid;
-    assign operation.data = operation_data;
-    assign operation.dest = operation_dest;
-    assign operation.user = operation_user;
-    assign operation.tlast = operation_tlast;
-    assign operation_ready = operation.ready;
-
-    assign out_valid = out.valid;
-    assign out_data = out.data;
-    assign out_dest = out.dest;
-    assign out_user = out.user;
-    assign out_tlast = out.tlast;
-    assign out.ready = out_ready;
+    // fp_add has no handshake, it takes an operation when enable is high and never holds back its inputs. The three
+    // streams the testbench drives are valid together, and the user of the first one is the destination that comes
+    // out with the result
+    assign in_a_ready = 1'b1;
+    assign in_b_ready = 1'b1;
+    assign operation_ready = 1'b1;
 
     fp_add dut (
         .clock(clock),
-        .enable(1),
-        .in_a(in_a),
-        .in_b(in_b),
-        .operation(operation.data),
-        .out(out)
+        .enable(in_a_valid & in_b_valid & operation_valid),
+        .operation(operation_data),
+        .in_a(in_a_data),
+        .in_b(in_b_data),
+        .destination(in_a_user),
+        .result(result)
     );
+
+    assign out_valid = result.valid;
+    assign out_data = result.value;
+    assign out_dest = result.destination;
+    assign out_user = 32'b0;
+    assign out_tlast = 1'b0;
 
 endmodule

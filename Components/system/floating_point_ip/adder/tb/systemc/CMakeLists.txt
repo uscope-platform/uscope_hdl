@@ -18,4 +18,5 @@
 sctb_add_test(fp_add
     SOURCES test.cpp
     TOP fp_add_shim
-    RTL ${SCTB_COMPONENTS}/system/floating_point_ip/adder/rtl/fp_add.sv)
+    RTL ${SCTB_COMPONENTS}/system/fcore/rtl/fCore_ISA.sv
+        ${SCTB_COMPONENTS}/system/floating_point_ip/adder/rtl/fp_add.sv)
