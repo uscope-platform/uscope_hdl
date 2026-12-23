@@ -14,7 +14,6 @@
 // limitations under the License.
 
 `timescale 10ns / 1ns
-import fcore_isa::*;
 
 module fCore_ControlUnit #(
     parameter PC_WIDTH = 12,
@@ -120,12 +119,12 @@ module fCore_ControlUnit #(
             RUN:begin  
                 dma_enable <= 0;
                 decoder_enable <= 1;
-                if(opcode == fcore_isa::EFI & EFI_IMPLEMENTED==1 & ~load_blanking)begin
+                if(opcode == fcore_types::efi & EFI_IMPLEMENTED==1 & ~load_blanking)begin
                     state <= EFI_CALL;
                     efi_start <= 1;
                 end else begin
                     // an ldc moves on to its constant as soon as it is seen, and past it when the channels are done
-                    if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC) & ~load_blanking)begin
+                    if((channel_counter == n_channels-1) | (opcode == fcore_types::ldc) & ~load_blanking)begin
                         program_counter <= program_counter+1;
                     end
                     if(channel_counter == n_channels-1)begin
@@ -152,7 +151,7 @@ module fCore_ControlUnit #(
             EFI_CALL:begin
                 efi_start <= 0;
                 if(efi_done)begin
-                    if((channel_counter == n_channels-1) | (opcode == fcore_isa::LDC) & ~load_blanking)begin
+                    if((channel_counter == n_channels-1) | (opcode == fcore_types::ldc) & ~load_blanking)begin
                         program_counter <= program_counter+1;
                         channel_counter <= 0;
                     end else begin
@@ -180,7 +179,7 @@ module fCore_ControlUnit #(
                 end else begin
                     instruction_stream.data <= load_instr;
                 end
-            end else if(opcode == fcore_isa::LDC)begin
+            end else if(opcode == fcore_types::ldc)begin
                 load_blanking <= 1;
                 load_instr <= instr_1;
                 instruction_stream.data <= instr_1;

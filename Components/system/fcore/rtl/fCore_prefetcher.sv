@@ -14,7 +14,6 @@
 // limitations under the License.
 
 `timescale 10ns / 1ns
-import fcore_isa::*;
 
 module fCore_prefetcher #(parameter INSTRUCTION_WIDTH = 16, OPCODE_WIDTH = 5, MAX_CHANNELS = 255)(
     input wire clock,
@@ -42,15 +41,15 @@ module fCore_prefetcher #(parameter INSTRUCTION_WIDTH = 16, OPCODE_WIDTH = 5, MA
     wire [INSTRUCTION_WIDTH-1:0] instr_2;
     assign instr_2 = instruction_in[2*INSTRUCTION_WIDTH-1:INSTRUCTION_WIDTH];
 
-    assign immediate_advance = (opcode == fcore_isa::LDC) & ~load_blanking;
+    assign immediate_advance = (opcode == fcore_types::ldc) & ~load_blanking;
 
-    assign efi_call = opcode == fcore_isa::EFI;
+    assign efi_call = opcode == fcore_types::efi;
 
     always_ff@(posedge clock)begin
         if(run)begin
             load_blanking <= 0;
         end
-        if(opcode == fcore_isa::LDC)begin
+        if(opcode == fcore_types::ldc)begin
             load_blanking <= 1;
             instruction_out <= instr_1;
             load_data <= instr_2;
