@@ -127,6 +127,7 @@ package fcore_types;
         bit valid;
         bit common_a;
         bit common_b;
+        bit[31:0] load_constant;
     } register_operation;
 
     typedef struct packed{
@@ -134,5 +135,12 @@ package fcore_types;
         bit [31:0] value;
         bit valid;
     } operation_result;
+
+    // what the EFI handler needs, it is held until the next efi instruction
+    typedef struct packed {
+        bit [REGISTER_ADDRESS_WIDTH-1:0] arguments_base;
+        bit [REGISTER_ADDRESS_WIDTH-1:0] return_base;
+        bit [7:0] length;
+    } efi_operation;
 
 endpackage

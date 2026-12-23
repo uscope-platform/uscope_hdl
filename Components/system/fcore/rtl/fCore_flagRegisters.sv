@@ -22,7 +22,7 @@ module fCore_flagRegisters #(
     input wire reset,
     input fcore_types::flag_operation read_in,
     output fcore_types::flag_operation read_out,
-    axi_stream.slave write_if,
+    input fcore_types::operation_result write_if,
     fcore_debug_if.slave debug_if
 );
 
@@ -30,7 +30,7 @@ module fCore_flagRegisters #(
 
 
     always_ff @(posedge clock)begin
-          if(write_if.valid) flag_registers[write_if.dest] <= write_if.data[0];
+          if(write_if.valid) flag_registers[write_if.destination] <= write_if.value[0];
 
         read_out <= read_in;
         read_out.operand_a <= flag_registers[read_in.address_a];

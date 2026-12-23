@@ -26,11 +26,10 @@ module fCore_registerFile #(
     input wire dma_enable,
     input wire [1:0] efi_enable,
     
-    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] read_addr_a,
-    output reg [REGISTER_WIDTH-1:0] read_data_a,
-
-    input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] read_addr_b,
-    output reg [REGISTER_WIDTH-1:0] read_data_b,
+    // the addresses of the operands come in with the operation, and the operation goes out with the data of the
+    // operands, one clock later: the read of the memories is registered
+    input fcore_types::register_operation read_in,
+    output fcore_types::register_operation read_out,
 
     input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] dma_read_addr,
     output reg [REGISTER_WIDTH-1:0] dma_read_data,
@@ -38,7 +37,7 @@ module fCore_registerFile #(
     input wire [fcore_types::REGISTER_ADDRESS_WIDTH-1:0] efi_read_addr,
     output reg [REGISTER_WIDTH-1:0] efi_read_data,
     
-    axi_stream.slave write_if,
+    input fcore_types::operation_result write_if,
     axi_stream.slave dma_write,
     axi_stream.slave efi_write,
     fcore_debug_if.slave debug_if
@@ -85,12 +84,19 @@ module fCore_registerFile #(
         .en_b(1'b1)
     );
     
+    fcore_types::register_operation read_in_dly;
+
+    always_ff @(posedge clock)begin
+        read_in_dly <= read_in;
+    end
+
     always_comb begin
-        read_data_a <= ram_a_read_data;
-        read_data_b <= ram_b_read_data;
-        
+        read_out = read_in_dly;
+        read_out.operand_a = ram_a_read_data;
+        read_out.operand_b = ram_b_read_data;
+    end
 
-
+    always_comb begin
         if(efi_enable[0] & EFI_IMPLEMENTED==1)begin
             if(efi_enable[1])begin
                 ram_write_if.data <= efi_write.data;
@@ -127,16 +133,16 @@ module fCore_registerFile #(
             dma_read_data <= ram_a_read_data;
             
         end else begin
-            if(write_if.dest % fcore_types::REGISTER_FILE_DEPTH != 0)begin
-                ram_write_if.data <= write_if.data;
+            if(write_if.destination % fcore_types::REGISTER_FILE_DEPTH != 0)begin
+                ram_write_if.data <= write_if.value;
             end else begin
                 ram_write_if.data <= 0;
             end
             efi_read_data <= 0;
-            ram_write_if.dest <= write_if.dest;
+            ram_write_if.dest <= write_if.destination;
             ram_write_if.valid <= write_if.valid;
-            ram_a_read_addr <= read_addr_a;
-            ram_b_read_addr <= read_addr_b;
+            ram_a_read_addr <= read_in.address_a;
+            ram_b_read_addr <= read_in.address_b;
             dma_read_data <= 0;
         end
     end
