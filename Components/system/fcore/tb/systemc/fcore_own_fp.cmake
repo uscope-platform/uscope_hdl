@@ -13,8 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# fCore is built on its own floating point units instead of the Xilinx IP: fp_itf, fp_fti, fp_add, fp_mul and fp_reciprocal.
-# The shims of the testbenches select them with FP_IMPLEMENTATION("RTL")
+# The floating point units of fCore: fp_itf, fp_fti, fp_add, fp_mul and fp_reciprocal
 set(FCORE_OWN_FP_RTL
     ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/itf_rounding_engine.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/itf/rtl/fp_itf.sv

@@ -25,11 +25,6 @@ set(FCORE_RTL
     ${SCTB_COMPONENTS}/system/axi_stream/register_slice/rtl/register_slice.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/fp32_to_fp64/rtl/fp_fp32_to_fp64.sv
     ${SCTB_COMPONENTS}/system/floating_point_ip/fp64_to_fp32/rtl/fp_fp64_to_fp32.sv
-    ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_adder_ip.sv
-    ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_multiplier_ip.sv
-    ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_reciprocal_ip.sv
-    ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_itf_ip.sv
-    ${SCTB_COMPONENTS}/system/fcore/alu/ip/fcore_fti_ip.sv
     ${SCTB_COMPONENTS}/system/fcore/alu/rtl/FP_saturator.sv
     ${SCTB_COMPONENTS}/system/fcore/alu/rtl/alu_results_combiner.sv
     ${SCTB_COMPONENTS}/system/fcore/istore/rtl/fCore_Istore.sv
@@ -51,6 +46,6 @@ set(FCORE_RTL
 )
 
 # fCore's own floating point units, and the arguments Verilator needs for them in FCORE_VERILATOR_ARGS
-include(${CMAKE_CURRENT_LIST_DIR}/../../alu/ip/fcore_own_fp.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/fcore_own_fp.cmake)
 list(APPEND FCORE_RTL ${FCORE_OWN_FP_RTL})
 set(FCORE_VERILATOR_ARGS ${FCORE_OWN_FP_VERILATOR_ARGS})

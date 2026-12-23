@@ -10,62 +10,10 @@
             "/public/Components/Common"
         ]
     },
-    "scripts":[
-        {
-            "name":"adder.tcl",
-            "type": "tcl",
-            "function_mode": true,
-            "arguments":[
-                {"name":"name","value":"adder"},
-                {"name":"value","value":"5"}
-            ]
-        },
-        {
-            "name":"fti.tcl",
-            "type": "tcl",
-            "function_mode": true,
-            "arguments":[
-                {"name":"name","value":"fti"},
-                {"name":"value","value":"3"}
-            ]
-        },
-        {
-            "name":"itf.tcl",
-            "type": "tcl",
-            "function_mode": true,
-            "arguments":[
-                {"name":"name","value":"itf"},
-                {"name":"value","value":"3"}
-            ]
-        },
-        {
-            "name":"multiplier.tcl",
-            "type": "tcl",
-            "function_mode": true,
-            "arguments":[
-                {"name":"name","value":"mul"},
-                {"name":"value","value":"5"}
-            ]
-        },
-        {
-            "name":"reciprocal.tcl",
-            "type": "tcl",
-            "function_mode": true,
-            "arguments":[
-                {"name":"name","value":"rec"},
-                {"name":"value","value":"5"}
-            ]
-        }
-    ],
+    "scripts":[],
     "excluded_modules":[
         "fCore_PS_bd",
-        "fp_alu",
-        "vivado_axis_v1_0",
-        "adder_sv",
-        "itf_sv",
-        "fti_sv",
-        "mul_sv",
-        "rec_sv"
+        "fp_alu"
     ],
     "constraints": []
 }
