@@ -20,6 +20,7 @@ a simulation. Needs Textual: pip install textual"""
 import argparse
 import asyncio
 import os
+import random
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -75,9 +76,14 @@ class NewRun(ModalScreen):
                 yield Input(value, id=name)
             with Horizontal():
                 yield Button("Start", id="start", variant="primary")
+                yield Button("Random seed", id="randomize")
                 yield Button("Cancel", id="cancel")
 
     def on_button_pressed(self, event):
+        if event.button.id == "randomize":
+            # filled in and not picked by the fuzzer, to be seen before the run starts. The jobs add their number to it
+            self.query_one("#seed", Input).value = str(random.randrange(1, 2**31 - 1000))
+            return
         if event.button.id != "start":
             self.dismiss(None)
             return
