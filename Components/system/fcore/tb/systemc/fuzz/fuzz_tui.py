@@ -194,15 +194,16 @@ class NewRun(ModalScreen):
 class Confirm(ModalScreen):
     """Asks before something that can not be undone, gives back whether to go on"""
 
-    def __init__(self, question):
+    def __init__(self, question, action="Delete"):
         super().__init__()
         self.question = question
+        self.action = action
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label(self.question)
             with Horizontal():
-                yield Button("Delete", id="yes", variant="error")
+                yield Button(self.action, id="yes", variant="error")
                 yield Button("Cancel", id="no")
 
     def on_button_pressed(self, event):
@@ -227,6 +228,7 @@ class FuzzTui(App):
         ("d", "disassemble", "Disassemble"),
         ("w", "waveform", "Save waveform"),
         ("n", "new_run", "New run"),
+        ("a", "rerun", "Run again"),
         ("b", "build", "Build"),
         ("B", "rebuild", "Rebuild"),
         ("x", "delete_run", "Delete run"),
@@ -436,6 +438,24 @@ class FuzzTui(App):
             except KeyboardInterrupt:
                 pass
         self.action_reload()
+
+    def action_rerun(self):
+        runs = self.rows("SELECT * FROM runs WHERE id = ?", self.run_id)
+        if not runs:
+            self.notify("there is no run to run again", severity="warning")
+            return
+        run = runs[0]
+        # the programs depend on the number of registers and of jobs too, which older runs did not store
+        stored = "registers" in run.keys() and run["registers"] is not None
+        registers = run["registers"] if stored else dict(SETTINGS)["registers"]
+        jobs = run["jobs"] if stored else os.cpu_count()
+        arguments = [str(run["programs"]), f"--seed={run['seed']}", f"--channels={run['channels'] or 'random'}",
+                     f"--min-size={run['min_size']}", f"--max-size={run['max_size']}",
+                     f"--registers={registers}", f"--jobs={jobs}"]
+        question = f"Run {self.run_id} again?\n{' '.join(arguments)}"
+        if not stored:
+            question += "\nIt did not store its registers and jobs, the programs may not be the same"
+        self.push_screen(Confirm(question, "Run"), lambda confirmed: self.start_run(arguments if confirmed else None))
 
     def action_delete_run(self):
         if self.run_id is None:
