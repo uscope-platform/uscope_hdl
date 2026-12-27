@@ -66,11 +66,22 @@ RUN_TABLES = [("coverage", "run"), ("opcode_usage", "run"), ("programs", "run"),
 SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150")]
 
 
+# the settings each preset fills in, the seed and the number of jobs are left as they are
+PRESETS = {
+    "Smoke": {"programs": "100", "channels": "1", "max-size": "150"},
+    "Channels": {"programs": "4000", "channels": "random", "max-size": "150"},
+    "Short": {"programs": "4000", "channels": "1", "max-size": "12"},
+}
+
+
 class NewRun(ModalScreen):
     """Asks for the settings of a run, gives back the arguments of the fuzzer, or nothing when it is cancelled"""
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
+            with Horizontal():
+                for preset in PRESETS:
+                    yield Button(preset, name=preset)
             for name, value in SETTINGS:
                 yield Label(name)
                 yield Input(value, id=name)
@@ -80,6 +91,10 @@ class NewRun(ModalScreen):
                 yield Button("Cancel", id="cancel")
 
     def on_button_pressed(self, event):
+        if event.button.name in PRESETS:
+            for name, value in PRESETS[event.button.name].items():
+                self.query_one(f"#{name}", Input).value = value
+            return
         if event.button.id == "randomize":
             # filled in and not picked by the fuzzer, to be seen before the run starts. The jobs add their number to it
             self.query_one("#seed", Input).value = str(random.randrange(1, 2**31 - 1000))
@@ -114,7 +129,8 @@ class Confirm(ModalScreen):
 class FuzzTui(App):
     TITLE = "fCore fuzzer"
     CSS = """
-        .dialog { width: 60; height: auto; margin: 2 4; padding: 1 2; border: round $accent; background: $surface; }
+        .dialog Horizontal { height: auto; }
+        .dialog { width: 60; height: auto; max-height: 100%; overflow-y: auto; margin: 2 4; padding: 1 2; border: round $accent; background: $surface; }
         NewRun, Confirm { align: center middle; }
         #failures, #groups { height: 2fr; }
         .details { height: 1fr; border: round $accent; padding: 0 1; }
