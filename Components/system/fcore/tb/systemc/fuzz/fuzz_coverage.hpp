@@ -34,6 +34,7 @@
 //   - an instruction only writes a register after the one that is already going to, so with more channels, which put more
 //     cycles between instructions, the short units are done before anything can overwrite them
 //   - with one or two channels the result of an ldc is written before the next instruction is issued
+//   - the comparisons and lflag write no register, so their results are not read, overwritten or written back to back
 //   - ldc reads no operand, bset reads all of them from the registers, and so does csel its first one
 //   - csel and bset read the register they write (the fuzzer always makes csel do so), so they wait for whatever is
 //     going to write it

@@ -25,6 +25,9 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
         latencies.push_back(latency);
     }
 
+    // these write a flag, or nothing but flags, there is no register of theirs to be read or written again
+    const std::set<std::string> no_register = {"bgt", "ble", "beq", "bne", "lflag"};
+
     following = all_bins.size();
     for(const auto &[first, first_latency] : opcodes){
         for(const auto &[second, second_latency] : opcodes){
@@ -42,7 +45,7 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
         // ldc reads no register
         for(const auto &second : opcodes) {
             // lflag reads flags only, no register
-            if(second.first != "ldc") new_bin("reading a result", second.first + " reads " + first.first, second.first != "lflag");
+            if(second.first != "ldc") new_bin("reading a result", second.first + " reads " + first.first, second.first != "lflag" && !no_register.count(first.first));
         }
     }
     overwriting = all_bins.size();
@@ -55,7 +58,8 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
                 if(distance * channels + second_latency - first_latency >= channels) fits = true;
             }
             const bool written = channels <= 2 && first == "ldc";
-            new_bin("overwriting", second + " overwrites " + first, fits && !written && !waits);
+            const bool registers = !no_register.count(first) && !no_register.count(second);
+            new_bin("overwriting", second + " overwrites " + first, registers && fits && !written && !waits);
         }
     }
     back_to_back = all_bins.size();
@@ -66,7 +70,8 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
             const int cycles = first_latency + channels - second_latency;
             const bool apart = cycles != 0 && cycles % channels == 0;
             const bool inside_ldc = channels <= 2 && first == "ldc" && cycles == channels;
-            new_bin("writes back to back", second + " writes after " + first, apart && !inside_ldc);
+            const bool registers = !no_register.count(first) && !no_register.count(second);
+            new_bin("writes back to back", second + " writes after " + first, registers && apart && !inside_ldc);
         }
     }
     common_io = all_bins.size();
