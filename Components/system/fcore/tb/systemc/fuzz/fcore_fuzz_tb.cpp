@@ -220,7 +220,8 @@ private:
     // the flags of a channel, the core addresses the ones of channel n from n times as many
     static constexpr uint32_t flags = 16;
     static constexpr uint32_t debug_base = 4096;
-    static constexpr int64_t max_run_cycles = 10000;
+    // what a run can take over a cycle for every word of the program on every channel, before the core is taken to hang
+    static constexpr int64_t run_cycle_margin = 10000;
 
     /// What happened to a program on the core
     struct program_result {
@@ -608,7 +609,8 @@ private:
         clk.wait_cycles(1);
         core_run.write(false);
         bool faulted = false;
-        while(!core_done.read() && result.cycles < max_run_cycles){
+        const int64_t cycle_limit = static_cast<int64_t>(program.image.size()) * channels + run_cycle_margin;
+        while(!core_done.read() && result.cycles < cycle_limit){
             if(core_fault.read()) {
                 faulted = true;
                 break;
