@@ -58,6 +58,16 @@ DETAILS = """
     SELECT divergences.*, labels.cause, labels.origin_opcode, labels.origin_distance
     FROM divergences LEFT JOIN labels ON labels.program = divergences.program WHERE divergences.program = ?"""
 
+# the points of what a run has exercised, with the numbers of channels of each added up, like in the report of the fuzzer
+POINT = "CASE WHEN instr(point, ', ') > 0 THEN substr(point, 1, instr(point, ', ') - 1) ELSE point END"
+COVERAGE = f"""
+    SELECT {POINT} AS name, SUM(hits > 0), COUNT(*), ROUND(100.0 * SUM(hits > 0) / COUNT(*), 1)
+    FROM coverage WHERE run = ? GROUP BY name ORDER BY 4, MIN(rowid)"""
+# the bins of a point that were never hit, and the channels of the ones that are counted by channel
+MISSED = f"""
+    SELECT bin, substr(point, length(?2) + 3) FROM coverage
+    WHERE run = ?1 AND {POINT} = ?2 AND hits = 0 ORDER BY rowid"""
+
 # the opcodes the failures of a run diverge at first, and the share of the failures each one has
 OPCODES = """
     SELECT COALESCE(NULLIF(divergences.opcode, ''), 'unknown') AS name, COUNT(*),
@@ -70,12 +80,13 @@ PROGRAM_TABLES = ["inputs", "common_io", "differences", "divergences", "labels"]
 RUN_TABLES = [("coverage", "run"), ("opcode_usage", "run"), ("programs", "run"), ("runs", "id")]
 
 # the settings of a new run, and the option of the fuzzer each one is
-SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150")]
+SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150"),
+            ("registers", "9")]
 
 
 # the settings each preset fills in, the seed and the number of jobs are left as they are. The ones saved from the interface
 # are added to these, or replace the one with the same name
-PRESET_SETTINGS = ["programs", "channels", "max-size"]
+PRESET_SETTINGS = ["programs", "channels", "max-size", "registers"]
 PRESET_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "fcore_fuzz_tui" / "presets.json"
 PRESETS = {
     "Smoke": {"programs": "100", "channels": "1", "max-size": "150"},
@@ -198,6 +209,7 @@ class FuzzTui(App):
         NewRun, Confirm { align: center middle; }
         #runs { height: 10; border: round $accent; }
         #failures, #groups { height: 2fr; }
+        #coverage, #missed { height: 1fr; }
         .details { height: 1fr; border: round $accent; padding: 0 1; }
     """
     BINDINGS = [
@@ -237,6 +249,9 @@ class FuzzTui(App):
                 yield Static(classes="details", markup=False)
             with TabPane("Opcodes", id="opcodes-tab"):
                 yield DataTable(id="opcodes", cursor_type="row")
+            with TabPane("Coverage", id="coverage-tab"):
+                yield DataTable(id="coverage", cursor_type="row")
+                yield DataTable(id="missed", cursor_type="row")
             with TabPane("Output", id="output-tab"):
                 yield RichLog(id="output")
         yield Footer()
@@ -249,6 +264,8 @@ class FuzzTui(App):
         self.query_one("#failures", DataTable).add_columns("program", "outcome", "channels", "words", "opcode", "cause")
         self.query_one("#groups", DataTable).add_columns("shortest", "programs", "outcome", "opcode", "cause", "words")
         self.query_one("#opcodes", DataTable).add_columns("opcode", "failures", "% of failures")
+        self.query_one("#coverage", DataTable).add_columns("point", "hit", "bins", "% hit")
+        self.query_one("#missed", DataTable).add_columns("never hit", "channels")
         self.action_reload()
 
     def rows(self, sql, *arguments):
@@ -284,6 +301,8 @@ class FuzzTui(App):
         self.fill("#failures", self.rows(FAILURES, self.run_id))
         self.fill("#groups", self.rows(GROUPS, self.run_id))
         self.fill("#opcodes", self.rows(OPCODES, self.run_id))
+        self.query_one("#missed", DataTable).clear()
+        self.fill("#coverage", self.rows(COVERAGE, self.run_id))
 
     def show_program(self):
         found = self.rows(DETAILS, self.program_id)
@@ -325,9 +344,18 @@ class FuzzTui(App):
         if event.data_table.id == "runs":
             self.run_id = int(event.row_key.value)
             self.show_run()
+        elif event.data_table.id == "coverage":
+            self.show_missed(event.row_key.value)
         elif f"{event.data_table.id}-tab" == self.query_one(TabbedContent).active:
             if event.data_table.id in ("failures", "groups"):
                 self.select_from(event.data_table)
+
+    def show_missed(self, point):
+        table = self.query_one("#missed", DataTable)
+        table.clear()
+        # the same bin can be missed with more than one number of channels, the rows have no key of their own
+        for row in self.rows(MISSED, self.run_id, point):
+            table.add_row(*row)
 
     def on_data_table_header_selected(self, event):
         event.data_table.sort(event.column_key)

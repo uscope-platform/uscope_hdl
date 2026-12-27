@@ -21,7 +21,7 @@
 // For each program the core is told how many channels to run, the registers of each channel are cleared and given the
 // inputs through the debug interface, the image is loaded through the AXI port of the instruction store, the common io
 // is written through the DMA stream, the core is run, and the registers are read back. --no-common-io makes programs
-// that only read registers. --channels=<n> runs every program on n channels, 1 by default, each with its own
+// that only read registers. --registers=<n> is how many registers the programs use, 9 by default. --channels=<n> runs every program on n channels, 1 by default, each with its own
 // inputs, and --channels=random picks the number for each program. A stored program is replayed with the channels it ran
 // on.
 //
@@ -147,6 +147,7 @@ private:
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
         settings.max_program_size = static_cast<uint32_t>(opts.get_integer("max-size", settings.max_program_size));
         settings.channels = opts.get("channels", "1") == "random" ? 0 : static_cast<uint32_t>(opts.get_integer("channels", 1));
+        settings.active_registers = static_cast<uint32_t>(opts.get_integer("registers", settings.active_registers));
         settings.common_io = !opts.has("no-common-io");
         settings.quiet = !verbose;
         if(!verbose) {
@@ -183,6 +184,13 @@ public:
         const bool random = opts.get("channels", "1") == "random";
         if(!random && (settings.channels < 1 || settings.channels > settings.max_channels)) {
             error(sctb::format("--channels is random, or from 1 to %u", settings.max_channels));
+            end_test();
+            return;
+        }
+
+        // the inputs have to fit, and register 0 is not one of the registers of a program
+        if(settings.active_registers < settings.max_inputs || settings.active_registers > registers - 1) {
+            error(sctb::format("--registers is from %u to %u", settings.max_inputs, registers - 1));
             end_test();
             return;
         }
@@ -350,6 +358,7 @@ private:
                 "--seed=" + std::to_string(settings.seed + i),
                 "--min-size=" + std::to_string(settings.min_program_size),
                 "--max-size=" + std::to_string(settings.max_program_size),
+                "--registers=" + std::to_string(settings.active_registers),
                 "--channels=" + (settings.channels == 0 ? std::string("random") : std::to_string(settings.channels))
             };
             if(opts.has("store-all")) command.push_back("--store-all");
