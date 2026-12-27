@@ -54,9 +54,12 @@ DETAILS = """
     SELECT divergences.*, labels.cause, labels.origin_opcode, labels.origin_distance
     FROM divergences LEFT JOIN labels ON labels.program = divergences.program WHERE divergences.program = ?"""
 
+# the opcodes the failures of a run diverge at first, and the share of the failures each one has
 OPCODES = """
-    SELECT opcode, passed, failed, ROUND(100.0 * failed / (passed + failed), 1) FROM opcode_usage
-    WHERE run = ? ORDER BY 4 DESC, 1"""
+    SELECT COALESCE(NULLIF(divergences.opcode, ''), 'unknown') AS name, COUNT(*),
+           ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM programs WHERE run = ?1 AND outcome != 'passed'), 1)
+    FROM programs LEFT JOIN divergences ON divergences.program = programs.id
+    WHERE programs.run = ?1 AND programs.outcome != 'passed' GROUP BY name ORDER BY 2 DESC, 1"""
 
 # the rows of a run, and of its programs, go from these tables, the ones of the programs first as they are found through them
 PROGRAM_TABLES = ["inputs", "common_io", "differences", "divergences", "labels"]
@@ -132,6 +135,7 @@ class FuzzTui(App):
         .dialog Horizontal { height: auto; }
         .dialog { width: 60; height: auto; max-height: 100%; overflow-y: auto; margin: 2 4; padding: 1 2; border: round $accent; background: $surface; }
         NewRun, Confirm { align: center middle; }
+        #runs { height: 10; border: round $accent; }
         #failures, #groups { height: 2fr; }
         .details { height: 1fr; border: round $accent; padding: 0 1; }
     """
@@ -157,9 +161,9 @@ class FuzzTui(App):
 
     def compose(self) -> ComposeResult:
         yield Header()
+        # the run highlighted here is the one the tabs below are about
+        yield DataTable(id="runs", cursor_type="row")
         with TabbedContent():
-            with TabPane("Runs", id="runs-tab"):
-                yield DataTable(id="runs", cursor_type="row")
             with TabPane("Failures", id="failures-tab"):
                 yield DataTable(id="failures", cursor_type="row")
                 yield Static(classes="details", markup=False)
@@ -173,10 +177,13 @@ class FuzzTui(App):
         yield Footer()
 
     def on_mount(self):
-        self.query_one("#runs", DataTable).add_columns("run", "started", "seed", "programs", "channels", "failed")
+        runs = self.query_one("#runs", DataTable)
+        runs.border_title = "runs"
+        runs.add_columns("run", "started", "seed", "programs", "channels", "failed")
+        runs.focus()
         self.query_one("#failures", DataTable).add_columns("program", "outcome", "channels", "words", "opcode", "cause")
         self.query_one("#groups", DataTable).add_columns("shortest", "programs", "outcome", "opcode", "cause", "words")
-        self.query_one("#opcodes", DataTable).add_columns("opcode", "passed", "failed", "failing %")
+        self.query_one("#opcodes", DataTable).add_columns("opcode", "failures", "% of failures")
         self.action_reload()
 
     def rows(self, sql, *arguments):
@@ -323,9 +330,8 @@ class FuzzTui(App):
         self.action_reload()
 
     def action_delete_run(self):
-        # only where the highlighted run is on screen
-        if self.query_one(TabbedContent).active != "runs-tab" or self.run_id is None:
-            self.notify("highlight the run to delete in the runs", severity="warning")
+        if self.run_id is None:
+            self.notify("there is no run to delete", severity="warning")
             return
         self.push_screen(Confirm(f"Delete run {self.run_id} and its programs?"), self.delete_run)
 
