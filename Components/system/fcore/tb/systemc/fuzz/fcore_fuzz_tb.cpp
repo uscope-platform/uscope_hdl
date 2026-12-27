@@ -32,7 +32,7 @@
 // nothing.
 //
 // --latencies measures the latency of each unit of the core: for each opcode, a program of that instruction alone and
-// nops, and the cycles from the one the decoder hands it to the ALU to the one its result reaches the register file,
+// nops, and the cycles from the one the decoder hands it to the ALU to the one its result reaches the register or flag file,
 // printed next to the latency the toolchain uses for it.
 //
 // A program that diverges is narrowed down to the first instruction, in program order, whose result differs. The core
@@ -114,6 +114,9 @@ private:
         dut.writeback_valid(writeback_valid);
         dut.writeback_dest(writeback_dest);
         dut.writeback_data(writeback_data);
+        dut.flag_valid(flag_valid);
+        dut.flag_dest(flag_dest);
+        dut.flag_data(flag_data);
         dut.exec_opcode(exec_opcode);
         dut.common_valid(common_valid);
         dut.common_address(common_address);
@@ -122,6 +125,7 @@ private:
             cycle++;
             if(!recording) return;
             if(writeback_valid.read()) core_writes.push_back({writeback_dest.read(), writeback_data.read(), cycle});
+            if(flag_valid.read()) core_flag_writes.push_back({flag_dest.read(), flag_data.read(), cycle});
             if(exec_opcode.read() != 0) core_issues.push_back({exec_opcode.read(), cycle});
         });
         waveform.add("run", core_run);
@@ -130,6 +134,9 @@ private:
         waveform.add("writeback_valid", writeback_valid);
         waveform.add("writeback_dest", writeback_dest);
         waveform.add("writeback_data", writeback_data);
+        waveform.add("flag_valid", flag_valid);
+        waveform.add("flag_dest", flag_dest);
+        waveform.add("flag_data", flag_data);
         stages({"reset", "setup", "load", "run", "read_back"});
         settings.seed = static_cast<uint32_t>(opts.get_integer("seed", 1));
         settings.min_program_size = static_cast<uint32_t>(opts.get_integer("min-size", settings.min_program_size));
@@ -426,7 +433,8 @@ private:
                 }
             }
             int64_t written = -1;
-            for(const core_write &write : core_writes){
+            // a comparison writes a flag, every other instruction a register
+            for(const core_write &write : core_writes.empty() ? core_flag_writes : core_writes){
                 if(issued >= 0 && write.cycle >= issued) {
                     written = write.cycle;
                     break;
@@ -540,6 +548,7 @@ private:
 
         stage("run");
         core_writes.clear();
+        core_flag_writes.clear();
         core_issues.clear();
         recording = true;
         core_run.write(true);
@@ -795,6 +804,9 @@ private:
     sc_signal<bool> writeback_valid{"writeback_valid"};
     sc_signal<uint32_t> writeback_dest{"writeback_dest"};
     sc_signal<uint32_t> writeback_data{"writeback_data"};
+    sc_signal<bool> flag_valid{"flag_valid"};
+    sc_signal<uint32_t> flag_dest{"flag_dest"};
+    sc_signal<uint32_t> flag_data{"flag_data"};
     sc_signal<uint32_t> exec_opcode{"exec_opcode"};
     // the DMA write stream, for the common io
     sc_signal<bool> common_valid{"common_valid"};
@@ -803,6 +815,7 @@ private:
     bool recording = false;
     int64_t cycle = 0;
     std::vector<core_write> core_writes;
+    std::vector<core_write> core_flag_writes;
     std::vector<core_issue> core_issues;
 };
 

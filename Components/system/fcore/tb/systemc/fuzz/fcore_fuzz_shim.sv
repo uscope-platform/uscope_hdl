@@ -20,8 +20,8 @@
 // through the debug interface, is axi_* as sctb::axi_driver connects it, the control registers, where the number of
 // channels is, are control_*, and the DMA write stream, which the common io is written through, is common_*. The other
 // DMA streams and the EFI streams are not used yet and are tied off. Every unit the fuzzer of the toolchain makes
-// instructions for is in the core. The results the core writes to its register file are writeback_*, and the opcode the
-// decoder registers for the ALU is exec_opcode, for the testbench to follow
+// instructions for is in the core. The results the core writes to its register file are writeback_*, the ones it writes to
+// its flags are flag_*, and the opcode the decoder registers for the ALU is exec_opcode, for the testbench to follow
 module fcore_fuzz_shim (
     input wire clock,
     input wire reset,
@@ -31,6 +31,9 @@ module fcore_fuzz_shim (
     output wire writeback_valid,
     output wire [31:0] writeback_dest,
     output wire [31:0] writeback_data,
+    output wire flag_valid,
+    output wire [31:0] flag_dest,
+    output wire [31:0] flag_data,
     output wire [4:0] exec_opcode,
     input wire common_valid,
     input wire [31:0] common_address,
@@ -216,6 +219,9 @@ module fcore_fuzz_shim (
     assign writeback_valid = core.result.valid;
     assign writeback_dest = core.result.destination;
     assign writeback_data = core.result.value;
+    assign flag_valid = core.flags_results.valid;
+    assign flag_dest = core.flags_results.destination;
+    assign flag_data = core.flags_results.value;
     // the opcode the decoder registers for the ALU, it is 0 when there is nothing to issue
     assign exec_opcode = core.reg_op.opcode;
 
