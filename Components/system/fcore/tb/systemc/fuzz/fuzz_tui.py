@@ -40,6 +40,15 @@ FAILURES = """
          LEFT JOIN divergences ON divergences.program = programs.id LEFT JOIN labels ON labels.program = programs.id
     WHERE programs.run = ? AND programs.outcome != 'passed' ORDER BY 4, 1"""
 
+# the failures that look the same, each with the shortest of its programs: with MIN, SQLite takes the other columns from the
+# row that has the minimum
+GROUPS = """
+    SELECT programs.id, COUNT(*), programs.outcome, COALESCE(divergences.opcode, ''), COALESCE(labels.cause, ''),
+           MIN(length(programs.image)) / 4
+    FROM programs LEFT JOIN divergences ON divergences.program = programs.id
+         LEFT JOIN labels ON labels.program = programs.id
+    WHERE programs.run = ? AND programs.outcome != 'passed' GROUP BY 3, 4, 5 ORDER BY 2 DESC, 6"""
+
 DETAILS = """
     SELECT divergences.*, labels.cause, labels.origin_opcode, labels.origin_distance
     FROM divergences LEFT JOIN labels ON labels.program = divergences.program WHERE divergences.program = ?"""
@@ -47,6 +56,10 @@ DETAILS = """
 OPCODES = """
     SELECT opcode, passed, failed, ROUND(100.0 * failed / (passed + failed), 1) FROM opcode_usage
     WHERE run = ? ORDER BY 4 DESC, 1"""
+
+# the rows of a run, and of its programs, go from these tables, the ones of the programs first as they are found through them
+PROGRAM_TABLES = ["inputs", "common_io", "differences", "divergences", "labels"]
+RUN_TABLES = [("coverage", "run"), ("opcode_usage", "run"), ("programs", "run"), ("runs", "id")]
 
 # the settings of a new run, and the option of the fuzzer each one is
 SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150")]
@@ -97,14 +110,15 @@ class FuzzTui(App):
     CSS = """
         .dialog { width: 60; height: auto; margin: 2 4; padding: 1 2; border: round $accent; background: $surface; }
         NewRun, Confirm { align: center middle; }
-        #failures { height: 2fr; }
-        #details { height: 1fr; border: round $accent; padding: 0 1; }
+        #failures, #groups { height: 2fr; }
+        .details { height: 1fr; border: round $accent; padding: 0 1; }
     """
     BINDINGS = [
         ("r", "replay", "Replay"),
         ("d", "disassemble", "Disassemble"),
         ("w", "waveform", "Save waveform"),
         ("n", "new_run", "New run"),
+        ("x", "delete_run", "Delete run"),
         ("c", "clear", "Clear database"),
         ("f5", "reload", "Reload"),
         ("q", "quit", "Quit"),
@@ -126,7 +140,10 @@ class FuzzTui(App):
                 yield DataTable(id="runs", cursor_type="row")
             with TabPane("Failures", id="failures-tab"):
                 yield DataTable(id="failures", cursor_type="row")
-                yield Static(id="details", markup=False)
+                yield Static(classes="details", markup=False)
+            with TabPane("Groups", id="groups-tab"):
+                yield DataTable(id="groups", cursor_type="row")
+                yield Static(classes="details", markup=False)
             with TabPane("Opcodes", id="opcodes-tab"):
                 yield DataTable(id="opcodes", cursor_type="row")
             with TabPane("Output", id="output-tab"):
@@ -136,6 +153,7 @@ class FuzzTui(App):
     def on_mount(self):
         self.query_one("#runs", DataTable).add_columns("run", "started", "seed", "programs", "channels", "failed")
         self.query_one("#failures", DataTable).add_columns("program", "outcome", "channels", "words", "opcode", "cause")
+        self.query_one("#groups", DataTable).add_columns("shortest", "programs", "outcome", "opcode", "cause", "words")
         self.query_one("#opcodes", DataTable).add_columns("opcode", "passed", "failed", "failing %")
         self.action_reload()
 
@@ -167,14 +185,15 @@ class FuzzTui(App):
 
     def show_run(self):
         self.program_id = None
-        self.query_one("#details", Static).update("")
+        self.show_details("")
         self.fill("#failures", self.rows(FAILURES, self.run_id))
+        self.fill("#groups", self.rows(GROUPS, self.run_id))
         self.fill("#opcodes", self.rows(OPCODES, self.run_id))
 
     def show_program(self):
         found = self.rows(DETAILS, self.program_id)
         if not found:
-            self.query_one("#details", Static).update("no divergence is stored for this program")
+            self.show_details("no divergence is stored for this program")
             return
         divergence = dict(found[0])
         kind = "f" if divergence.get("flag") else "r"
@@ -187,7 +206,23 @@ class FuzzTui(App):
         ]
         if divergence["origin_opcode"]:
             lines.append(f"the core has the result of a {divergence['origin_opcode']}, distance {divergence['origin_distance']}")
-        self.query_one("#details", Static).update("\n".join(lines))
+        self.show_details("\n".join(lines))
+
+    def show_details(self, text):
+        for details in self.query(".details"):
+            details.update(text)
+
+    def select_from(self, table):
+        """Makes the program under the cursor of a table of failures the one the keys act on"""
+        if table.row_count == 0:
+            return
+        self.program_id = int(table.coordinate_to_cell_key((table.cursor_row, 0)).row_key.value)
+        self.show_program()
+
+    def on_tabbed_content_tab_activated(self, event):
+        # each table of failures has its own cursor, the program is the one of the table that is on screen
+        for table in event.pane.query("#failures, #groups"):
+            self.select_from(table)
 
     def on_data_table_row_highlighted(self, event):
         if event.row_key is None:
@@ -195,12 +230,15 @@ class FuzzTui(App):
         if event.data_table.id == "runs":
             self.run_id = int(event.row_key.value)
             self.show_run()
-        elif event.data_table.id == "failures":
-            self.program_id = int(event.row_key.value)
-            self.show_program()
+        elif f"{event.data_table.id}-tab" == self.query_one(TabbedContent).active:
+            if event.data_table.id in ("failures", "groups"):
+                self.select_from(event.data_table)
 
     def on_data_table_header_selected(self, event):
         event.data_table.sort(event.column_key)
+        # sorting moves the rows under the cursor
+        if event.data_table.id in ("failures", "groups"):
+            self.select_from(event.data_table)
 
     def command(self, *arguments):
         return [str(self.fuzzer), *arguments, f"--db={self.database}"]
@@ -214,7 +252,7 @@ class FuzzTui(App):
     def show_output(self, *arguments):
         """Runs the fuzzer on the selected program and shows what it prints"""
         if self.program_id is None:
-            self.notify("select a program in the failures first", severity="warning")
+            self.notify("select a program in the failures or the groups first", severity="warning")
             return
         if self.busy:
             self.notify("the fuzzer is still running", severity="warning")
@@ -260,6 +298,35 @@ class FuzzTui(App):
                 input("press enter to go back")
             except KeyboardInterrupt:
                 pass
+        self.action_reload()
+
+    def action_delete_run(self):
+        # only where the highlighted run is on screen
+        if self.query_one(TabbedContent).active != "runs-tab" or self.run_id is None:
+            self.notify("highlight the run to delete in the runs", severity="warning")
+            return
+        self.push_screen(Confirm(f"Delete run {self.run_id} and its programs?"), self.delete_run)
+
+    def delete_run(self, confirmed):
+        if not confirmed:
+            return
+        connection = sqlite3.connect(self.database, timeout=60)
+        try:
+            # all of the run or nothing of it
+            with connection:
+                # a database from before a table was added does not have it
+                tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                for table in PROGRAM_TABLES:
+                    if table in tables:
+                        connection.execute(f"DELETE FROM {table} WHERE program IN (SELECT id FROM programs WHERE run = ?)",
+                                           (self.run_id,))
+                for table, column in RUN_TABLES:
+                    if table in tables:
+                        connection.execute(f"DELETE FROM {table} WHERE {column} = ?", (self.run_id,))
+        except sqlite3.Error as failure:
+            self.notify(f"the run was not deleted: {failure}", severity="error")
+        finally:
+            connection.close()
         self.action_reload()
 
     def action_clear(self):
