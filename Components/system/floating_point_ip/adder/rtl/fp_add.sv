@@ -178,7 +178,7 @@ module fp_add (
 
     reg [23+3+1:0] s2_result_mantissa = 0;
 
-    reg [3:0] s2_dest;
+    reg [31:0] s2_dest;
 
     always_ff @(posedge clock) begin
     

@@ -161,3 +161,4 @@ Components/system/fcore/sim_verilator.sh
 
 # the databases of the fuzzing runs of fCore
 *.sqlite
+/build_fuzz/
