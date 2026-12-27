@@ -194,6 +194,8 @@ private:
     // the registers of a channel, the ones of channel n starting at n times as many in the register file, and the word
     // address of the debug interface, the one after the instruction store
     static constexpr uint32_t registers = 64;
+    // the flags of a channel, the core addresses the ones of channel n from n times as many
+    static constexpr uint32_t flags = 16;
     static constexpr uint32_t debug_base = 4096;
     static constexpr int64_t max_run_cycles = 10000;
 
@@ -589,31 +591,43 @@ private:
             const uint32_t expected = program.expected[channel][reg];
             if(value != expected) result.differences.push_back({address, static_cast<uint32_t>(value), expected});
         }
-        if(finished && !result.differences.empty()) result.outcome = "diverged";
-        if(!result.differences.empty()) result.divergence = find_divergence(program);
+        // the flags are not read back, so the writes are compared even when the registers agree. A probe of the latencies
+        // has nothing to compare with
+        if(!program.expected.empty()) result.divergence = find_divergence(program);
+        if(finished && (!result.differences.empty() || result.divergence.has_value())) result.outcome = "diverged";
         return result;
     }
 
     // the first instruction, in program order, whose result differs between the core and the emulator
     std::optional<program_divergence> find_divergence(const fuzz_case &program) const {
-        // the writes to each register of each channel on both sides, in the order they were made. r0 is always 0
+        // the writes to each register of each channel on both sides, in the order they were made, followed by the ones to
+        // the flags, addressed in the same way. r0 is always 0
         const uint32_t size = static_cast<uint32_t>(program.inputs.size()) * registers;
-        std::vector<std::vector<uint32_t>> core(size);
+        std::vector<std::vector<uint32_t>> core(2 * size);
         for(const core_write &write : core_writes) if(write.dest < size && write.dest % registers != 0) core[write.dest].push_back(write.data);
-        std::vector<std::vector<fuzz_writeback>> emulator(size);
+        for(const core_write &write : core_flag_writes) {
+            const uint32_t address = write.dest / flags * registers + write.dest % flags;
+            if(address < size) core[size + address].push_back(write.data);
+        }
+        std::vector<std::vector<fuzz_writeback>> emulator(2 * size);
         for(const fuzz_writeback &write : program.emulator_writes) {
             const uint32_t address = write.channel * registers + write.reg;
             if(address < size && write.reg > 0 && write.reg < registers) emulator[address].push_back(write);
         }
+        for(const fuzz_writeback &write : program.emulator_flag_writes) {
+            const uint32_t address = write.channel * registers + write.reg;
+            if(address < size) emulator[size + address].push_back(write);
+        }
 
         std::optional<program_divergence> first;
-        for(uint32_t reg = 0; reg < size; reg++){
+        for(uint32_t reg = 0; reg < 2 * size; reg++){
             size_t j = 0;
             while(j < core[reg].size() && j < emulator[reg].size() && core[reg][j] == emulator[reg][j].value) j++;
             if(j == core[reg].size() && j == emulator[reg].size()) continue;
 
             program_divergence divergence;
-            divergence.reg = reg;
+            divergence.reg = reg % size;
+            divergence.flag = reg >= size;
             if(j < core[reg].size()) divergence.core = core[reg][j];
             if(j < emulator[reg].size()) {
                 divergence.emulator = emulator[reg][j].value;
@@ -648,9 +662,10 @@ private:
     }
 
     // a register from its address in the register file, with its channel when there is more than one
-    static std::string register_name(uint32_t address, size_t channels) {
-        if(channels == 1) return sctb::format("r%u", address % registers);
-        return sctb::format("r%u of channel %u", address % registers, address / registers);
+    static std::string register_name(uint32_t address, size_t channels, bool flag = false) {
+        const char kind = flag ? 'f' : 'r';
+        if(channels == 1) return sctb::format("%c%u", kind, address % registers);
+        return sctb::format("%c%u of channel %u", kind, address % registers, address / registers);
     }
 
     static bool is_nan(uint32_t bits) {return (bits & 0x7fffffff) > 0x7f800000;}
@@ -709,6 +724,18 @@ private:
             reporter.info(sctb::format("        %4zu: %s = %s (%g)", i, register_name(core_writes[i].dest, program.inputs.size()).c_str(),
                                        sctb::hex(core_writes[i].data, 8).c_str(), as_float(core_writes[i].data)));
         }
+        reporter.info("    the flag writes of the core:");
+        for(size_t i = 0; i < core_flag_writes.size(); i++){
+            reporter.info(sctb::format("        %4zu: f%u of channel %u = %u", i, core_flag_writes[i].dest % flags,
+                                       core_flag_writes[i].dest / flags, core_flag_writes[i].data));
+        }
+        reporter.info("    the flag writes of the emulator:");
+        for(size_t i = 0; i < program.emulator_flag_writes.size(); i++){
+            const fuzz_writeback &write = program.emulator_flag_writes[i];
+            const std::string text = write.instruction < program.instructions.size() ? program.instructions[write.instruction].text : "";
+            reporter.info(sctb::format("        %4zu: f%u of channel %u = %u, instruction %u: %s", i, write.reg, write.channel,
+                                       write.value, write.instruction, text.c_str()));
+        }
         reporter.info("    the writes of the emulator:");
         for(size_t i = 0; i < program.emulator_writes.size(); i++){
             const fuzz_writeback &write = program.emulator_writes[i];
@@ -735,7 +762,7 @@ private:
         }
         if(result.divergence.has_value()) {
             const program_divergence &divergence = *result.divergence;
-            const std::string name = register_name(divergence.reg, program.inputs.size());
+            const std::string name = register_name(divergence.reg, program.inputs.size(), divergence.flag);
             if(divergence.instruction >= 0) {
                 reporter.info(sctb::format("    first divergence: instruction %lld, %s", static_cast<long long>(divergence.instruction), divergence.text.c_str()));
                 if(!divergence.operands.empty()) reporter.info("        operands in the emulator: " + divergence.operands);

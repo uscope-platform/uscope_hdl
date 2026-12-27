@@ -24,7 +24,7 @@
 //     inputs       program, register, value, channel
 //     common_io    program, cell, value
 //     differences  program, register, core, emulator, channel
-//     divergences  program, instruction, opcode, text, register, core, emulator, operands, channel
+//     divergences  program, instruction, opcode, text, register, core, emulator, operands, channel, flag
 //     labels       program, cause, origin_opcode, origin_distance
 //     coverage     run, point, bin, hits
 //
@@ -39,7 +39,8 @@
 // between the core and the emulator: its index in the program (NULL when no instruction of the program writes the
 // register), what the core and the emulator wrote (NULL for one that did not), and its operands in the emulator. Its
 // label is the kind of the divergence, and, when the value the core wrote is the result of another instruction of the
-// program, the opcode of that one and how many instructions it comes before (negative when it comes after)
+// program, the opcode of that one and how many instructions it comes before (negative when it comes after).
+// When flag is 1 the result that differs is written to a flag, and register is its number
 
 #include <cstdint>
 #include <map>
@@ -67,6 +68,8 @@ struct program_divergence {
     std::string opcode;
     std::string text;
     uint32_t reg = 0;
+    /// reg is a flag of the channel, and not a register
+    bool flag = false;
     std::optional<uint32_t> core;
     std::optional<uint32_t> emulator;
     std::string operands;

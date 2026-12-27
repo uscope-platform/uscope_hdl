@@ -136,7 +136,8 @@ fuzz_store::fuzz_store(const std::string &path) {
             core INTEGER,
             emulator INTEGER,
             operands TEXT,
-            channel INTEGER NOT NULL DEFAULT 0
+            channel INTEGER NOT NULL DEFAULT 0,
+            flag INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS labels(
             program INTEGER REFERENCES programs(id),
@@ -159,6 +160,7 @@ fuzz_store::fuzz_store(const std::string &path) {
     add_column("inputs", "channel", "INTEGER NOT NULL DEFAULT 0");
     add_column("differences", "channel", "INTEGER NOT NULL DEFAULT 0");
     add_column("divergences", "channel", "INTEGER NOT NULL DEFAULT 0");
+    add_column("divergences", "flag", "INTEGER NOT NULL DEFAULT 0");
     execute("COMMIT");
 }
 
@@ -236,10 +238,11 @@ int64_t fuzz_store::store_program(int64_t run, int64_t number, const std::string
         row.step();
     }
     if(divergence.has_value()) {
-        statement row(database, "INSERT INTO divergences(program, instruction, opcode, text, register, core, emulator, operands, channel) "
-                                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        statement row(database, "INSERT INTO divergences(program, instruction, opcode, text, register, core, emulator, operands, channel, flag) "
+                                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         row.bind(1, id).bind(3, divergence->opcode).bind(4, divergence->text).bind(5, divergence->reg % registers).bind(6, divergence->core)
-           .bind(7, divergence->emulator).bind(8, divergence->operands).bind(9, divergence->reg / registers);
+           .bind(7, divergence->emulator).bind(8, divergence->operands).bind(9, divergence->reg / registers)
+           .bind(10, static_cast<uint32_t>(divergence->flag));
         if(divergence->instruction >= 0) row.bind(2, divergence->instruction);
         row.step();
 

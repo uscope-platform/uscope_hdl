@@ -79,6 +79,8 @@ struct fuzz_case {
     std::vector<fuzz_instruction> instructions;
     /// the results the emulator wrote to the registers, in the order it wrote them: all of a channel, then the next
     std::vector<fuzz_writeback> emulator_writes;
+    /// the same for the flags, reg is the number of the flag
+    std::vector<fuzz_writeback> emulator_flag_writes;
     /// what went wrong when the toolchain could not make the case, empty otherwise
     std::string error;
 };

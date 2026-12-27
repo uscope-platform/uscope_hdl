@@ -117,12 +117,16 @@ namespace {
         }
         for(fuzz_instruction &instruction : result.instructions) instruction.source_values.assign(memory.size(), {});
         result.emulator_writes.clear();
+        result.emulator_flag_writes.clear();
         // the one being stepped through
         uint32_t channel = 0;
 
         auto record = [&](const fcore::debug_checkpoint &checkpoint) {
             for(const fcore::emulator_writeback &write : checkpoint.writebacks) {
                 result.emulator_writes.push_back({write.instruction, write.destination, write.data, channel});
+            }
+            for(const fcore::emulator_writeback &write : checkpoint.flag_writebacks) {
+                result.emulator_flag_writes.push_back({write.instruction, write.destination, write.data, channel});
             }
             for(uint32_t reg = 0; reg < registers && reg < checkpoint.memory_view.size(); reg++) memory[channel][reg] = checkpoint.memory_view[reg];
         };
