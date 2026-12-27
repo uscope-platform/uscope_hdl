@@ -18,6 +18,8 @@
 a simulation. Needs Textual: pip install textual"""
 
 import argparse
+import asyncio
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -114,6 +116,8 @@ class FuzzTui(App):
         self.database = database
         self.run_id = None
         self.program_id = None
+        # a replay or a disassembly that has not finished yet
+        self.busy = False
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -201,16 +205,38 @@ class FuzzTui(App):
     def command(self, *arguments):
         return [str(self.fuzzer), *arguments, f"--db={self.database}"]
 
+    def fuzzer_is_there(self):
+        if os.access(self.fuzzer, os.X_OK):
+            return True
+        self.notify(f"there is no fuzzer at {self.fuzzer}, build the fcore_fuzz target first", severity="error")
+        return False
+
     def show_output(self, *arguments):
         """Runs the fuzzer on the selected program and shows what it prints"""
         if self.program_id is None:
             self.notify("select a program in the failures first", severity="warning")
             return
-        result = subprocess.run(self.command(*arguments), capture_output=True, text=True)
+        if self.busy:
+            self.notify("the fuzzer is still running", severity="warning")
+            return
+        if not self.fuzzer_is_there():
+            return
+        self.busy = True
         log = self.query_one("#output", RichLog)
         log.clear()
-        log.write(result.stdout + result.stderr)
+        log.loading = True
         self.query_one(TabbedContent).active = "output-tab"
+        self.run_worker(self.run_fuzzer(arguments))
+
+    async def run_fuzzer(self, arguments):
+        # the exit code is not zero for a program that diverges too, so what it prints is shown whatever it is
+        process = await asyncio.create_subprocess_exec(*self.command(*arguments), stdout=asyncio.subprocess.PIPE,
+                                                       stderr=asyncio.subprocess.STDOUT)
+        output, _ = await process.communicate()
+        log = self.query_one("#output", RichLog)
+        log.loading = False
+        log.write(output.decode(errors="replace"))
+        self.busy = False
 
     def action_replay(self):
         self.show_output(f"--replay={self.program_id}")
@@ -225,7 +251,7 @@ class FuzzTui(App):
         self.push_screen(NewRun(), self.start_run)
 
     def start_run(self, arguments):
-        if arguments is None:
+        if arguments is None or not self.fuzzer_is_there():
             return
         # the interface makes way for the fuzzer, which shows its own progress and report
         with self.suspend():
@@ -240,9 +266,11 @@ class FuzzTui(App):
         self.push_screen(Confirm(f"Delete every run stored in {self.database.name}?"), self.clear_database)
 
     def clear_database(self, confirmed):
-        if not confirmed:
+        if not confirmed or not self.fuzzer_is_there():
             return
-        subprocess.run(self.command("--clear"), capture_output=True)
+        result = subprocess.run(self.command("--clear"), capture_output=True, text=True)
+        if self.database.exists():
+            self.notify(f"the database was not deleted: {(result.stdout + result.stderr).strip()[-300:]}", severity="error")
         self.action_reload()
 
 
