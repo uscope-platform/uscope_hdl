@@ -262,7 +262,7 @@ std::vector<latency_probe> fuzz_source::latency_probes() {
     const std::vector<opcode_table_t> opcodes = {
         opcode_ldc, opcode_itf, opcode_fti, opcode_not, opcode_rec, opcode_abs, opcode_popcnt, opcode_xor, opcode_add, opcode_sub,
         opcode_mul, opcode_bgt, opcode_ble, opcode_beq, opcode_bne, opcode_and, opcode_or, opcode_satp, opcode_satn, opcode_bset,
-        opcode_bsel, opcode_csel
+        opcode_bsel, opcode_csel, opcode_lflag
     };
     auto reg = [](const std::string &name) {return std::make_shared<variable>(name);};
     auto flag = [] {
@@ -278,6 +278,13 @@ std::vector<latency_probe> fuzz_source::latency_probes() {
         instruction_stream program;
         switch(fcore_op_types[opcode]){
             case isa_register_instruction: {
+                // lflag only reads and writes flags
+                if(opcode == opcode_lflag) {
+                    register_instruction combination(opcode, flag(), flag(), flag());
+                    combination.set_truth_table(0b0110);
+                    program.push_back(instruction_variant(combination));
+                    break;
+                }
                 // a comparison writes a flag
                 const bool compares = opcode == opcode_bgt || opcode == opcode_ble || opcode == opcode_beq || opcode == opcode_bne;
                 program.push_back(instruction_variant(register_instruction(opcode, reg("r1"), reg("r2"), compares ? flag() : reg("r4"))));

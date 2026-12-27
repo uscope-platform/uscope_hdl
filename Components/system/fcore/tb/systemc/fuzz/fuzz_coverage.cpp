@@ -40,7 +40,10 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
     reading = all_bins.size();
     for(const auto &first : opcodes){
         // ldc reads no register
-        for(const auto &second : opcodes) if(second.first != "ldc") new_bin("reading a result", second.first + " reads " + first.first, true);
+        for(const auto &second : opcodes) {
+            // lflag reads flags only, no register
+            if(second.first != "ldc") new_bin("reading a result", second.first + " reads " + first.first, second.first != "lflag");
+        }
     }
     overwriting = all_bins.size();
     for(const auto &[first, first_latency] : opcodes){
@@ -72,7 +75,7 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
         const std::string &name = opcode.first;
         for(int operand = 0; operand < max_operands; operand++){
             bool possible = operand < (one_operand.count(name) ? 1 : 2);
-            if(name == "ldc") possible = false;
+            if(name == "ldc" || name == "lflag") possible = false;
             new_bin("common io", name + " operand " + std::string(1, static_cast<char>('a' + operand)), possible);
         }
     }

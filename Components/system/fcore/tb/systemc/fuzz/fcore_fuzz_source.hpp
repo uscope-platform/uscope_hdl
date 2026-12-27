@@ -114,7 +114,7 @@ public:
     /// The program of an image as assembly, from the disassembler of the toolchain
     static std::string disassemble(const std::vector<uint32_t> &image);
 
-    /// A probe for each opcode the fuzzer makes: it reads r1 and r2, and writes r4, or f4 for a comparison. A ternary instruction also reads f4
+    /// A probe for each opcode the fuzzer makes: it reads r1 and r2, and writes r4, or f4 for a comparison. A ternary instruction also reads f4, and lflag only uses f4
     static std::vector<latency_probe> latency_probes();
 
 private:
