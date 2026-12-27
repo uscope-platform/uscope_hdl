@@ -19,6 +19,7 @@ a simulation. Needs Textual: pip install textual"""
 
 import argparse
 import asyncio
+import hashlib
 import os
 import random
 import sqlite3
@@ -32,7 +33,8 @@ from textual.widgets import Button, DataTable, Footer, Header, Input, Label, Ric
 
 repository = Path(__file__).resolve().parents[6]
 
-RUNS = "SELECT id, started, seed, programs, channels, failed FROM runs ORDER BY id DESC"
+# all the columns, a database from before the hashes does not have them
+RUNS = "SELECT * FROM runs ORDER BY id DESC"
 
 FAILURES = """
     SELECT programs.id, programs.outcome, COALESCE(programs.channels, runs.channels), length(programs.image) / 4,
@@ -154,6 +156,8 @@ class FuzzTui(App):
 
     def __init__(self, fuzzer, database):
         super().__init__()
+        # the version of the interface itself, the runs have the ones of what they were made with
+        self.sub_title = "tui " + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
         self.fuzzer = fuzzer
         self.database = database
         self.run_id = None
@@ -181,7 +185,7 @@ class FuzzTui(App):
     def on_mount(self):
         runs = self.query_one("#runs", DataTable)
         runs.border_title = "runs"
-        runs.add_columns("run", "started", "seed", "programs", "channels", "failed")
+        runs.add_columns("run", "started", "seed", "programs", "channels", "failed", "rtl", "fuzzer")
         runs.focus()
         self.query_one("#failures", DataTable).add_columns("program", "outcome", "channels", "words", "opcode", "cause")
         self.query_one("#groups", DataTable).add_columns("shortest", "programs", "outcome", "opcode", "cause", "words")
@@ -211,7 +215,8 @@ class FuzzTui(App):
     def action_reload(self):
         runs = self.rows(RUNS)
         self.run_id = runs[0]["id"] if runs else None
-        self.fill("#runs", [(r["id"], r["started"], r["seed"], r["programs"], str(r["channels"] or "random"), r["failed"]) for r in runs])
+        self.fill("#runs", [(r["id"], r["started"], r["seed"], r["programs"], str(r["channels"] or "random"), r["failed"],
+                            stored_hash(r, "rtl_hash"), stored_hash(r, "fuzzer_hash")) for r in runs])
         self.show_run()
 
     def show_run(self):
@@ -394,6 +399,10 @@ class FuzzTui(App):
         if self.database.exists():
             self.notify(f"the database was not deleted: {(result.stdout + result.stderr).strip()[-300:]}", severity="error")
         self.action_reload()
+
+
+def stored_hash(run, column):
+    return (run[column] or "") if column in run.keys() else ""
 
 
 def hexadecimal(value):

@@ -163,6 +163,8 @@ fuzz_store::fuzz_store(const std::string &path) {
     // the tables of an older database are left as they were by the statements above
     execute("BEGIN IMMEDIATE");
     add_column("runs", "channels", "INTEGER NOT NULL DEFAULT 1");
+    add_column("runs", "rtl_hash", "TEXT");
+    add_column("runs", "fuzzer_hash", "TEXT");
     add_column("programs", "channels", "INTEGER");
     add_column("inputs", "channel", "INTEGER NOT NULL DEFAULT 0");
     add_column("differences", "channel", "INTEGER NOT NULL DEFAULT 0");
@@ -198,10 +200,11 @@ void fuzz_store::fail(const std::string &what) {
 }
 
 int64_t fuzz_store::begin_run(const fuzz_run_info &info) {
-    statement insert(database, "INSERT INTO runs(seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels) "
-                               "VALUES(?, ?, ?, ?, 0, ?, ?, ?)");
+    statement insert(database, "INSERT INTO runs(seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels, rtl_hash, "
+                               "fuzzer_hash) VALUES(?, ?, ?, ?, 0, ?, ?, ?, ?, ?)");
     insert.bind(1, info.seed).bind(2, info.programs).bind(3, info.min_size).bind(4, info.max_size)
-          .bind(5, info.hdl_version).bind(6, info.toolchain_version).bind(7, info.channels);
+          .bind(5, info.hdl_version).bind(6, info.toolchain_version).bind(7, info.channels)
+          .bind(8, info.rtl_hash).bind(9, info.fuzzer_hash);
     insert.step();
     return sqlite3_last_insert_rowid(database);
 }

@@ -19,7 +19,7 @@
 // The SQLite database of the fuzzing runs: every run, and the programs of a run that did not pass, with what is needed to
 // look at them again, so that a program can be inspected and run again on its own
 //
-//     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels
+//     runs         id, started, seed, programs, min_size, max_size, failed, hdl_version, toolchain_version, channels, rtl_hash, fuzzer_hash
 //     programs     id, run, number, outcome, cycles, image, expected, reference, channels
 //     inputs       program, register, value, channel
 //     common_io    program, cell, value
@@ -88,6 +88,8 @@ struct fuzz_run_info {
     std::string hdl_version;
     std::string toolchain_version;
     uint32_t channels;
+    std::string rtl_hash;
+    std::string fuzzer_hash;
 };
 
 /// A line of a report: how many programs of a run are of a kind, and the shortest of them to look at

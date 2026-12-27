@@ -79,6 +79,7 @@
 
 #include "Vfcore_fuzz_shim.h"
 #include "fcore_fuzz_source.hpp"
+#include "fcore_fuzz_version.hpp"
 #include "fuzz_coverage.hpp"
 #include "fuzz_store.hpp"
 #include "sctb/axil.hpp"
@@ -321,7 +322,8 @@ private:
 
     int64_t begin_run() {
         return store->begin_run({settings.seed, n_programs, settings.min_program_size, settings.max_program_size,
-                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION, settings.channels});
+                                 FCORE_FUZZ_HDL_VERSION, FCORE_FUZZ_TOOLCHAIN_VERSION, settings.channels,
+                                 FCORE_FUZZ_RTL_HASH, FCORE_FUZZ_FUZZER_HASH});
     }
 
     // the run is split over copies of this program, which are waited for, and then reported as a whole

@@ -41,3 +41,21 @@ sctb_add_test(fcore_fuzz
     VERILATOR_ARGS ${FCORE_VERILATOR_ARGS}
     LIBRARIES fcore_fuzz_source SQLite::SQLite3)
 target_compile_definitions(fcore_fuzz PRIVATE FCORE_FUZZ_HDL_VERSION="${HDL_VERSION}" FCORE_FUZZ_TOOLCHAIN_VERSION="${TOOLCHAIN_VERSION}")
+
+# the hashes of the RTL and of the sources of the fuzzer, taken at every build, which the runs are stored with
+set(rtl_files ${SCTB_COMPONENTS}/Common/interfaces_no_timing.sv ${FCORE_RTL})
+set(fuzzer_files fcore_fuzz_shim.sv fcore_fuzz_source.cpp fcore_fuzz_source.hpp fcore_fuzz_tb.cpp
+                 fuzz_coverage.cpp fuzz_coverage.hpp fuzz_store.cpp fuzz_store.hpp)
+list(TRANSFORM fuzzer_files PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
+foreach(list rtl fuzzer)
+    string(REPLACE ";" "\n" lines "${${list}_files}")
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${list}_files.txt "${lines}\n")
+endforeach()
+add_custom_target(fcore_fuzz_version
+    COMMAND ${CMAKE_COMMAND} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/fcore_fuzz_version.hpp
+            -DRTL_LIST=${CMAKE_CURRENT_BINARY_DIR}/rtl_files.txt -DFUZZER_LIST=${CMAKE_CURRENT_BINARY_DIR}/fuzzer_files.txt
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/version.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/fcore_fuzz_version.hpp
+    VERBATIM)
+add_dependencies(fcore_fuzz fcore_fuzz_version)
+target_include_directories(fcore_fuzz PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
