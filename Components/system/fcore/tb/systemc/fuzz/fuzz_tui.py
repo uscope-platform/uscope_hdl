@@ -20,6 +20,7 @@ a simulation. Needs Textual: pip install textual"""
 import argparse
 import asyncio
 import hashlib
+import json
 import os
 import random
 import sqlite3
@@ -29,7 +30,8 @@ from pathlib import Path
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, DataTable, Footer, Header, Input, Label, RichLog, Static, TabbedContent, TabPane
+from textual.widgets.option_list import Option
+from textual.widgets import Button, DataTable, Footer, Header, Input, Label, OptionList, RichLog, Static, TabbedContent, TabPane
 
 repository = Path(__file__).resolve().parents[6]
 
@@ -71,7 +73,10 @@ RUN_TABLES = [("coverage", "run"), ("opcode_usage", "run"), ("programs", "run"),
 SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150")]
 
 
-# the settings each preset fills in, the seed and the number of jobs are left as they are
+# the settings each preset fills in, the seed and the number of jobs are left as they are. The ones saved from the interface
+# are added to these, or replace the one with the same name
+PRESET_SETTINGS = ["programs", "channels", "max-size"]
+PRESET_FILE = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "fcore_fuzz_tui" / "presets.json"
 PRESETS = {
     "Smoke": {"programs": "100", "channels": "1", "max-size": "150"},
     "Channels": {"programs": "4000", "channels": "random", "max-size": "150"},
@@ -79,26 +84,78 @@ PRESETS = {
 }
 
 
+def saved_presets():
+    """The presets of the file, none when there is no file. Raises ValueError when it can not be read as presets"""
+    if not PRESET_FILE.exists():
+        return {}
+    presets = json.loads(PRESET_FILE.read_text())
+    if not isinstance(presets, dict) or not all(isinstance(values, dict) for values in presets.values()):
+        raise ValueError("it does not hold presets")
+    return presets
+
+
+def save_preset(name, values):
+    presets = saved_presets()
+    presets[name] = values
+    PRESET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    PRESET_FILE.write_text(json.dumps(presets, indent=4) + "\n")
+
+
 class NewRun(ModalScreen):
     """Asks for the settings of a run, gives back the arguments of the fuzzer, or nothing when it is cancelled"""
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
-            with Horizontal():
-                for preset in PRESETS:
-                    yield Button(preset, name=preset)
+            yield Label("presets")
+            yield OptionList(id="presets")
             for name, value in SETTINGS:
                 yield Label(name)
                 yield Input(value, id=name)
+            with Horizontal():
+                yield Input(placeholder="preset name", id="preset-name")
+                yield Button("Save preset", id="save")
             with Horizontal():
                 yield Button("Start", id="start", variant="primary")
                 yield Button("Random seed", id="randomize")
                 yield Button("Cancel", id="cancel")
 
+    def on_mount(self):
+        self.list_presets()
+
+    def list_presets(self):
+        self.presets = dict(PRESETS)
+        try:
+            self.presets.update(saved_presets())
+        except (OSError, ValueError) as failure:
+            self.notify(f"{PRESET_FILE} is ignored: {failure}", severity="error")
+        options = self.query_one("#presets", OptionList)
+        options.clear_options()
+        options.add_options([Option(name, id=name) for name in self.presets])
+
+    def on_option_list_option_selected(self, event):
+        for name, value in self.presets[event.option.id].items():
+            if name in PRESET_SETTINGS:
+                self.query_one(f"#{name}", Input).value = str(value)
+        # saving again under this name changes the preset
+        self.query_one("#preset-name", Input).value = event.option.id
+
+    def save(self):
+        name = self.query_one("#preset-name", Input).value.strip()
+        if not name:
+            self.notify("give the preset a name first", severity="warning")
+            return
+        try:
+            save_preset(name, {setting: self.query_one(f"#{setting}", Input).value.strip() for setting in PRESET_SETTINGS})
+        except (OSError, ValueError) as failure:
+            # a file that can not be read is left as it is, and not written over
+            self.notify(f"the preset was not saved: {failure}", severity="error")
+            return
+        self.list_presets()
+        self.notify(f"saved preset {name}")
+
     def on_button_pressed(self, event):
-        if event.button.name in PRESETS:
-            for name, value in PRESETS[event.button.name].items():
-                self.query_one(f"#{name}", Input).value = value
+        if event.button.id == "save":
+            self.save()
             return
         if event.button.id == "randomize":
             # filled in and not picked by the fuzzer, to be seen before the run starts. The jobs add their number to it
@@ -135,6 +192,8 @@ class FuzzTui(App):
     TITLE = "fCore fuzzer"
     CSS = """
         .dialog Horizontal { height: auto; }
+        #presets { height: auto; max-height: 8; }
+        #preset-name { width: 1fr; }
         .dialog { width: 60; height: auto; max-height: 100%; overflow-y: auto; margin: 2 4; padding: 1 2; border: round $accent; background: $surface; }
         NewRun, Confirm { align: center middle; }
         #runs { height: 10; border: round $accent; }
