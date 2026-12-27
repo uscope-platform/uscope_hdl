@@ -45,6 +45,9 @@
 // handled (NaNs, signed zeros, comparisons of negative numbers), or else a wrong value. A wrong value that is the result
 // of another instruction of the program is traced back to it.
 //
+// --opcodes compares, for each opcode, how many of the programs of the last run that have it passed and how many did not,
+// and marks the opcodes that are only in programs that did not pass. --clear deletes the database and runs nothing.
+//
 // --jobs=<n> splits a run over n processes, as a simulation only uses one core. Each runs its share of the programs with
 // its own seed, the seed of the run plus the number of the job, and they all record into the same run of the database,
 // which is reported once they are done. The output of a job goes to <database>.job<n>.log, kept only if the job breaks.
@@ -70,6 +73,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -158,6 +162,14 @@ public:
         stage("reset");
         reset_dut(4, 10);
 
+        if(opts.has("clear")) {
+            const std::string path = opts.get("db", "fuzz.sqlite");
+            for(const char *suffix : {"", "-journal", "-wal", "-shm"}) std::remove((path + suffix).c_str());
+            sctb::reporter::instance().info("deleted " + path);
+            end_test();
+            return;
+        }
+
         try {
             store = std::make_unique<fuzz_store>(opts.get("db", "fuzz.sqlite"));
         } catch(const std::exception &failure) {
@@ -178,6 +190,8 @@ public:
         const int64_t replay = opts.get_integer("replay", 0);
         if(opts.has("latencies")) {
             measure_latencies();
+        } else if(opts.has("opcodes")) {
+            print_opcodes();
         } else if(disassemble != 0) {
             print_program(disassemble);
         } else if(replay != 0) {
@@ -248,6 +262,9 @@ private:
             if(settings.channels == 0 || settings.channels == n) coverage.emplace(n, fuzz_coverage(opcodes, static_cast<int>(n)));
         }
 
+        // how many of the programs that have each opcode passed, and how many did not
+        std::map<std::string, opcode_usage_line> usage;
+
         sctb::progress progress(n_programs, 10);
         int64_t failed = 0;
         for(int64_t index = 0; index < n_programs; index++){
@@ -267,6 +284,12 @@ private:
             const program_result result = run_program(program);
             tell_parent(result.outcome == "passed");
             coverage.at(program.inputs.size()).add(program.instructions);
+            std::set<std::string> used;
+            for(const fuzz_instruction &instruction : program.instructions) used.insert(instruction.opcode);
+            for(const std::string &opcode : used) {
+                if(result.outcome == "passed") usage[opcode].passed++;
+                else usage[opcode].failed++;
+            }
             if(result.outcome != "passed") {
                 failed++;
                 // counted for the verdict, printed only when it is verbose
@@ -283,6 +306,7 @@ private:
             if(settings.channels == 0) for(coverage_bin &bin : bins) bin.point += sctb::format(", %zu ch", channels);
             store->add_coverage(run_id, bins);
         }
+        store->add_opcode_usage(run_id, usage);
         store->finish_run(run_id, failed);
         if(!is_job) print_summary(run_id, failed);
     }
@@ -453,6 +477,22 @@ private:
                 reporter.info(sctb::format("%-7s %5lld  %9d  %16lld", probe.opcode.c_str(), static_cast<long long>(latency), probe.table_latency,
                                            static_cast<long long>(latency - probe.table_latency)));
             }
+        }
+    }
+
+    // the opcodes of the programs of the last run, by how often the programs that have them did not pass
+    void print_opcodes() {
+        auto &reporter = sctb::reporter::instance();
+        const std::vector<opcode_usage_line> lines = store->opcode_usage();
+        if(lines.empty()) {
+            reporter.info("the last run has no opcode counts");
+            return;
+        }
+        reporter.info("opcode    passed    failed  failing");
+        for(const opcode_usage_line &line : lines){
+            const double share = 100.0 * static_cast<double>(line.failed) / static_cast<double>(line.passed + line.failed);
+            reporter.info(sctb::format("%-7s %8lld  %8lld  %6.1f%%%s", line.opcode.c_str(), static_cast<long long>(line.passed),
+                                       static_cast<long long>(line.failed), share, line.passed == 0 ? "  only in failing programs" : ""));
         }
     }
 

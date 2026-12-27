@@ -152,6 +152,13 @@ fuzz_store::fuzz_store(const std::string &path) {
             hits INTEGER,
             UNIQUE(run, point, bin)
         );
+        CREATE TABLE IF NOT EXISTS opcode_usage(
+            run INTEGER REFERENCES runs(id),
+            opcode TEXT,
+            passed INTEGER,
+            failed INTEGER,
+            UNIQUE(run, opcode)
+        );
     )");
     // the tables of an older database are left as they were by the statements above
     execute("BEGIN IMMEDIATE");
@@ -266,6 +273,25 @@ void fuzz_store::add_coverage(int64_t run, const std::vector<coverage_bin> &bins
         row.step();
     }
     execute("COMMIT");
+}
+
+void fuzz_store::add_opcode_usage(int64_t run, const std::map<std::string, opcode_usage_line> &usage) {
+    execute("BEGIN IMMEDIATE");
+    for(const auto &[opcode, counts] : usage){
+        statement row(database, "INSERT INTO opcode_usage(run, opcode, passed, failed) VALUES(?, ?, ?, ?) "
+                                "ON CONFLICT(run, opcode) DO UPDATE SET passed = passed + excluded.passed, failed = failed + excluded.failed");
+        row.bind(1, run).bind(2, opcode).bind(3, counts.passed).bind(4, counts.failed);
+        row.step();
+    }
+    execute("COMMIT");
+}
+
+std::vector<opcode_usage_line> fuzz_store::opcode_usage() {
+    statement select(database, "SELECT opcode, passed, failed FROM opcode_usage WHERE run = (SELECT MAX(id) FROM runs) "
+                               "ORDER BY CAST(failed AS REAL) / (passed + failed) DESC, opcode");
+    std::vector<opcode_usage_line> result;
+    while(select.step()) result.push_back({select.text(0), select.integer(1), select.integer(2)});
+    return result;
 }
 
 run_report fuzz_store::summarise(int64_t run) {

@@ -27,6 +27,7 @@
 //     divergences  program, instruction, opcode, text, register, core, emulator, operands, channel, flag
 //     labels       program, cause, origin_opcode, origin_distance
 //     coverage     run, point, bin, hits
+//     opcode_usage run, opcode, passed, failed
 //
 // coverage has every bin of fuzz_coverage.hpp for each run, with how many times its programs hit it. A run that picks
 // the channels of each program has 0 as its channels, and its coverage points apart for each number of them.
@@ -121,6 +122,13 @@ struct run_report {
     std::vector<coverage_line> coverage;
 };
 
+/// How many of the programs of a run that have an opcode passed, and how many did not
+struct opcode_usage_line {
+    std::string opcode;
+    int64_t passed = 0;
+    int64_t failed = 0;
+};
+
 /// A program read back from the database
 struct stored_program {
     int64_t id;
@@ -149,6 +157,12 @@ public:
 
     /// Adds to the hits the run already has, as each of its jobs brings its own
     void add_coverage(int64_t run, const std::vector<coverage_bin> &bins);
+
+    /// Adds to the counts the run already has, like the coverage
+    void add_opcode_usage(int64_t run, const std::map<std::string, opcode_usage_line> &usage);
+
+    /// The opcodes of the last run, the ones with the highest share of failing programs first
+    std::vector<opcode_usage_line> opcode_usage();
 
     run_report summarise(int64_t run);
 
