@@ -654,10 +654,11 @@ private:
     // the first instruction, in program order, whose result differs between the core and the emulator
     std::optional<program_divergence> find_divergence(const fuzz_case &program) const {
         // the writes to each register of each channel on both sides, in the order they were made, followed by the ones to
-        // the flags, addressed in the same way. r0 is always 0
+        // the flags, addressed in the same way. The ones to r0 are compared too, they have the value of the instruction
+        // even if the register file stores 0
         const uint32_t size = static_cast<uint32_t>(program.inputs.size()) * registers;
         std::vector<std::vector<uint32_t>> core(2 * size);
-        for(const core_write &write : core_writes) if(write.dest < size && write.dest % registers != 0) core[write.dest].push_back(write.data);
+        for(const core_write &write : core_writes) if(write.dest < size) core[write.dest].push_back(write.data);
         for(const core_write &write : core_flag_writes) {
             const uint32_t address = write.dest / flags * registers + write.dest % flags;
             if(address < size) core[size + address].push_back(write.data);
@@ -665,7 +666,7 @@ private:
         std::vector<std::vector<fuzz_writeback>> emulator(2 * size);
         for(const fuzz_writeback &write : program.emulator_writes) {
             const uint32_t address = write.channel * registers + write.reg;
-            if(address < size && write.reg > 0 && write.reg < registers) emulator[address].push_back(write);
+            if(address < size && write.reg < registers) emulator[address].push_back(write);
         }
         for(const fuzz_writeback &write : program.emulator_flag_writes) {
             const uint32_t address = write.channel * registers + write.reg;
