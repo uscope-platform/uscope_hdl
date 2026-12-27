@@ -1,0 +1,14 @@
+#!/bin/sh
+# Starts the terminal interface of the fCore fuzzer. The first time it makes a Python environment with Textual in it
+set -e
+
+repository=$(dirname "$(readlink -f "$0")")
+environment=${XDG_CACHE_HOME:-$HOME/.cache}/fcore_fuzz_tui
+
+if ! "$environment/bin/python" -c 'import textual' 2>/dev/null; then
+    python3 -m venv "$environment"
+    "$environment/bin/pip" install --quiet textual
+fi
+
+exec "$environment/bin/python" "$repository/Components/system/fcore/tb/systemc/fuzz/fuzz_tui.py" \
+    --db "$repository/fuzz.sqlite" "$@"
