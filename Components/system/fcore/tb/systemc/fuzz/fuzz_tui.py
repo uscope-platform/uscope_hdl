@@ -31,7 +31,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets.option_list import Option
-from textual.widgets import Button, DataTable, Footer, Header, Input, Label, OptionList, RichLog, Static, TabbedContent, TabPane
+from textual.widgets import Button, Checkbox, DataTable, Footer, Header, Input, Label, OptionList, RichLog, Static, TabbedContent, TabPane
 
 repository = Path(__file__).resolve().parents[6]
 
@@ -58,6 +58,14 @@ DETAILS = """
     SELECT divergences.*, labels.cause, labels.origin_opcode, labels.origin_distance
     FROM divergences LEFT JOIN labels ON labels.program = divergences.program WHERE divergences.program = ?"""
 
+# the registers and flags the failures of a run diverge at first, whatever the channel, like the opcodes
+REGISTERS = """
+    SELECT CASE WHEN divergences.program IS NULL THEN 'unknown'
+                ELSE (CASE WHEN divergences.flag THEN 'f' ELSE 'r' END) || divergences.register END AS name, COUNT(*),
+           ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM programs WHERE run = ?1 AND outcome != 'passed'), 1)
+    FROM programs LEFT JOIN divergences ON divergences.program = programs.id
+    WHERE programs.run = ?1 AND programs.outcome != 'passed' GROUP BY name ORDER BY 2 DESC, divergences.flag, divergences.register"""
+
 # the points of what a run has exercised, with the numbers of channels of each added up, like in the report of the fuzzer
 POINT = "CASE WHEN instr(point, ', ') > 0 THEN substr(point, 1, instr(point, ', ') - 1) ELSE point END"
 COVERAGE = f"""
@@ -80,7 +88,7 @@ PROGRAM_TABLES = ["inputs", "common_io", "differences", "divergences", "labels"]
 RUN_TABLES = [("coverage", "run"), ("opcode_usage", "run"), ("programs", "run"), ("runs", "id")]
 
 # the settings of a new run, and the option of the fuzzer each one is
-SETTINGS = [("programs", "1000"), ("jobs", "8"), ("seed", "1"), ("channels", "1"), ("max-size", "150"),
+SETTINGS = [("programs", "1000"), ("seed", "1"), ("channels", "1"), ("max-size", "150"),
             ("registers", "9")]
 
 
@@ -122,6 +130,7 @@ class NewRun(ModalScreen):
             for name, value in SETTINGS:
                 yield Label(name)
                 yield Input(value, id=name)
+            yield Checkbox(f"single core, instead of a job on each of the {os.cpu_count()}", id="single-core")
             with Horizontal():
                 yield Input(placeholder="preset name", id="preset-name")
                 yield Button("Save preset", id="save")
@@ -178,6 +187,7 @@ class NewRun(ModalScreen):
         values = {name: self.query_one(f"#{name}", Input).value.strip() for name, _ in SETTINGS}
         arguments = [values.pop("programs")]
         arguments += [f"--{name}={value}" for name, value in values.items() if value]
+        arguments.append(f"--jobs={1 if self.query_one('#single-core', Checkbox).value else os.cpu_count()}")
         self.dismiss(arguments)
 
 
@@ -249,6 +259,8 @@ class FuzzTui(App):
                 yield Static(classes="details", markup=False)
             with TabPane("Opcodes", id="opcodes-tab"):
                 yield DataTable(id="opcodes", cursor_type="row")
+            with TabPane("Registers", id="registers-tab"):
+                yield DataTable(id="registers", cursor_type="row")
             with TabPane("Coverage", id="coverage-tab"):
                 yield DataTable(id="coverage", cursor_type="row")
                 yield DataTable(id="missed", cursor_type="row")
@@ -264,6 +276,7 @@ class FuzzTui(App):
         self.query_one("#failures", DataTable).add_columns("program", "outcome", "channels", "words", "opcode", "cause")
         self.query_one("#groups", DataTable).add_columns("shortest", "programs", "outcome", "opcode", "cause", "words")
         self.query_one("#opcodes", DataTable).add_columns("opcode", "failures", "% of failures")
+        self.query_one("#registers", DataTable).add_columns("register", "failures", "% of failures")
         self.query_one("#coverage", DataTable).add_columns("point", "hit", "bins", "% hit")
         self.query_one("#missed", DataTable).add_columns("never hit", "channels")
         self.action_reload()
@@ -301,6 +314,7 @@ class FuzzTui(App):
         self.fill("#failures", self.rows(FAILURES, self.run_id))
         self.fill("#groups", self.rows(GROUPS, self.run_id))
         self.fill("#opcodes", self.rows(OPCODES, self.run_id))
+        self.fill("#registers", self.rows(REGISTERS, self.run_id))
         self.query_one("#missed", DataTable).clear()
         self.fill("#coverage", self.rows(COVERAGE, self.run_id))
 
