@@ -144,6 +144,8 @@ class FuzzTui(App):
         ("d", "disassemble", "Disassemble"),
         ("w", "waveform", "Save waveform"),
         ("n", "new_run", "New run"),
+        ("b", "build", "Build"),
+        ("B", "rebuild", "Rebuild"),
         ("x", "delete_run", "Delete run"),
         ("c", "clear", "Clear database"),
         ("f5", "reload", "Reload"),
@@ -356,6 +358,31 @@ class FuzzTui(App):
         finally:
             connection.close()
         self.action_reload()
+
+    def action_build(self):
+        self.build()
+
+    def action_rebuild(self):
+        # everything in the build folder is made again, which takes a while
+        self.build("--clean-first")
+
+    def build(self, *options):
+        """Builds the fuzzer in the folder it is in, which has to be configured already"""
+        folder = self.fuzzer.parent
+        if not (folder / "CMakeCache.txt").is_file():
+            self.notify(f"{folder} is not a configured build folder, run cmake on it first", severity="error")
+            return
+        if self.busy:
+            self.notify("the fuzzer is still running", severity="warning")
+            return
+        with self.suspend():
+            try:
+                command = ["cmake", "--build", str(folder), "--target", "fcore_fuzz", f"-j{os.cpu_count()}", *options]
+                result = subprocess.run(command)
+                print("build done" if result.returncode == 0 else "the build FAILED")
+                input("press enter to go back")
+            except KeyboardInterrupt:
+                pass
 
     def action_clear(self):
         self.push_screen(Confirm(f"Delete every run stored in {self.database.name}?"), self.clear_database)
