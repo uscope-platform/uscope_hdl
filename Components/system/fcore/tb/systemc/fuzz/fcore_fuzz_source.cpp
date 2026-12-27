@@ -33,12 +33,13 @@ namespace {
     constexpr uint32_t registers = 64;
 
     int register_of(const std::shared_ptr<fcore::variable> &operand) {
-        if(operand == nullptr || operand->is_constant()) return -1;
+        if(operand == nullptr || operand->is_constant() || operand->is_flag()) return -1;
         return static_cast<int>(operand->get_value().first);
     }
 
-    // adds an operand an instruction reads, a register or a cell of the common io
+    // adds an operand an instruction reads, a register or a cell of the common io. The flags are not registers
     void add_source(fuzz_instruction &instruction, const std::shared_ptr<fcore::variable> &operand) {
+        if(operand != nullptr && operand->is_flag()) return;
         instruction.sources.push_back(static_cast<uint32_t>(register_of(operand)));
         instruction.common.push_back(operand != nullptr && !operand->is_constant() && operand->get_value().second);
     }
@@ -61,11 +62,6 @@ namespace {
                     add_source(decoded, content.get_operand_a());
                     add_source(decoded, content.get_operand_b());
                     decoded.destination = register_of(content.get_destination());
-                    // bset writes its first operand, and the register of its destination field is the bit it puts there
-                    if(content.get_opcode() == fcore::opcode_bset) {
-                        add_source(decoded, content.get_destination());
-                        decoded.destination = static_cast<int>(decoded.sources[0]);
-                    }
                 } else if constexpr (std::is_same_v<type, fcore::ternary_instruction>) {
                     add_source(decoded, content.get_operand_a());
                     add_source(decoded, content.get_operand_b());
@@ -265,6 +261,11 @@ std::vector<latency_probe> fuzz_source::latency_probes() {
         opcode_bsel, opcode_csel
     };
     auto reg = [](const std::string &name) {return std::make_shared<variable>(name);};
+    auto flag = [] {
+        auto f4 = std::make_shared<variable>("f4");
+        f4->set_flag(4);
+        return f4;
+    };
     // the result of the instruction comes out long before the nops are over
     constexpr int nops = 24;
 
@@ -272,9 +273,12 @@ std::vector<latency_probe> fuzz_source::latency_probes() {
     for(opcode_table_t opcode : opcodes){
         instruction_stream program;
         switch(fcore_op_types[opcode]){
-            case isa_register_instruction:
-                program.push_back(instruction_variant(register_instruction(opcode, reg("r1"), reg("r2"), reg("r4"))));
+            case isa_register_instruction: {
+                // a comparison writes a flag
+                const bool compares = opcode == opcode_bgt || opcode == opcode_ble || opcode == opcode_beq || opcode == opcode_bne;
+                program.push_back(instruction_variant(register_instruction(opcode, reg("r1"), reg("r2"), compares ? flag() : reg("r4"))));
                 break;
+            }
             case isa_conversion_instruction:
                 program.push_back(instruction_variant(conversion_instruction(opcode, reg("r1"), reg("r4"))));
                 break;
@@ -282,8 +286,8 @@ std::vector<latency_probe> fuzz_source::latency_probes() {
                 program.push_back(instruction_variant(load_constant_instruction(opcode, reg("r4"), std::make_shared<variable>("constant", 2.5f))));
                 break;
             case isa_ternary_instruction:
-                // a ternary instruction has operand a and the destination in the same register
-                program.push_back(instruction_variant(ternary_instruction(opcode, reg("r4"), reg("r1"), reg("r2"), reg("r4"))));
+                // the first operand of a ternary instruction is a flag
+                program.push_back(instruction_variant(ternary_instruction(opcode, flag(), reg("r1"), reg("r2"), reg("r4"))));
                 break;
             default:
                 continue;

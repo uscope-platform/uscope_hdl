@@ -72,8 +72,7 @@ fuzz_coverage::fuzz_coverage(const std::vector<std::pair<std::string, int>> &opc
         const std::string &name = opcode.first;
         for(int operand = 0; operand < max_operands; operand++){
             bool possible = operand < (one_operand.count(name) ? 1 : 2);
-            if(name == "ldc" || name == "bset") possible = false;
-            if(name == "csel") possible = operand > 0;
+            if(name == "ldc") possible = false;
             new_bin("common io", name + " operand " + std::string(1, static_cast<char>('a' + operand)), possible);
         }
     }
